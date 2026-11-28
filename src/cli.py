@@ -6,10 +6,12 @@ import sys
 
 from compiler.driver import compile_file
 from compiler.model import CompileError
+from compiler.version import VERSION
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Compile a Python-subset program to a Scratch 3 .sb3')
+    ap.add_argument('--version', action='version', version=f'Kizu {VERSION}')
     ap.add_argument('source')
     ap.add_argument('-o', '--output')
     ap.add_argument('--json', action='store_true', help='also write project.json next to the sb3')
@@ -19,6 +21,8 @@ def main(argv=None):
                     help="keep the main file's globals even if never read (for monitors)")
     ap.add_argument('--heap-banks', type=int, default=1, metavar='N',
                     help='split the heap over N lists of 200,000 words each (default 1)')
+    ap.add_argument('--no-note', action='store_true',
+                    help='leave out the build note (version, time, stats) on the stage')
     ap.add_argument('--no-opt', action='store_true', help='skip dead code/variable cleanup')
     ap.add_argument('--debug', default='',
                     help='comma-separated views: py (lowered source), pseudo (decompiled final blocks), '
@@ -28,7 +32,7 @@ def main(argv=None):
     out = args.output or os.path.splitext(args.source)[0] + '.sb3'
     try:
         proj = compile_file(args.source, minify=not args.names, optimize=not args.no_opt,
-                            keep_globals=args.keep_vars, heap_banks=args.heap_banks)
+                            keep_globals=args.keep_vars, heap_banks=args.heap_banks, note=not args.no_note)
     except CompileError as e:
         print(f'error: {e}', file=sys.stderr)
         return 1

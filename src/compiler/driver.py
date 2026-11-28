@@ -1,5 +1,6 @@
 """The compiler: combines the passes and runs them."""
 import ast
+import datetime
 import json
 import os
 
@@ -20,8 +21,9 @@ from compiler.tables import LIB_DIR, LIST_LIMIT, PRELUDE
 class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, IntrinsicsMixin, StmtMixin, AssetMixin):
     """Loads the sources, resolves types, then emits the main script and the used functions."""
 
-    def __init__(self, entry, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1):
+    def __init__(self, entry, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1, note=True):
         self.p = Project(minify)
+        self.note = note
         self.entry = os.path.abspath(entry)
         self.optimize = optimize
         self.keep_globals = keep_globals
@@ -169,6 +171,9 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         if self.optimize:
             self.p.stats = optimize(self.p, self.kept_names())
         self.p.compiler = self          # for --debug views
+        if self.note:
+            self.p.note = {'source': os.path.basename(self.entry), 'rom': len(self.rom), 'banks': self.banks,
+                           'time': datetime.datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %z')}
         return self.p
 
     def kept_names(self):
@@ -185,5 +190,5 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         return names
 
 
-def compile_file(path, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1):
-    return Compiler(path, minify, optimize, keep_globals, keep, heap_banks).compile_all()
+def compile_file(path, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1, note=True):
+    return Compiler(path, minify, optimize, keep_globals, keep, heap_banks, note).compile_all()

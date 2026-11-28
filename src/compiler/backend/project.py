@@ -4,6 +4,8 @@ import json
 import string
 import zipfile
 
+from compiler.tables import LIST_LIMIT
+from compiler.version import VERSION
 
 
 # The pen costume is large and transparent, so fencing lets the pen go far off stage.
@@ -84,6 +86,7 @@ class Project:
         self.sounds = []              # {'name', 'data', 'format', 'rate', 'samples'}
         self.channels = 0             # sound channel sprites, see channel_sprite
         self.stats = {}
+        self.note = None              # build info for the stage note, set by the compiler
         self._n = 0
 
     def uid(self, p=''):
@@ -249,9 +252,10 @@ class Project:
             bid = f'kizu_sound_{k}'
             stage['broadcasts'][bid] = f'kizu sound {k}'
             targets.append(self.channel_sprite(k, bid, sprite_costume, sounds))
+        stage['comments'].update(self.build_note(targets, len(files)))
         proj = {
             'targets': targets, 'monitors': [], 'extensions': ['pen'],
-            'meta': {'semver': '3.0.0', 'vm': '0.2.0', 'agent': 'kizu'},
+            'meta': {'semver': '3.0.0', 'vm': '0.2.0', 'agent': f'kizu {VERSION}'},
         }
         return proj, list(files.items())
 
@@ -269,6 +273,25 @@ class Project:
                 + ' // _twconfig_')
         return {'twconfig': {'blockId': None, 'x': 50, 'y': 50, 'width': 350, 'height': 170,
                              'minimized': False, 'text': text}}
+
+    def build_note(self, targets, files):
+        """Stage comment with the Kizu version, build time and project stats."""
+        if not self.note:
+            return {}
+        n = self.note
+        blocks = sum(len(t['blocks']) for t in targets)
+        costumes = sum(len(t['costumes']) for t in targets)
+        bank = 'bank' if n['banks'] == 1 else 'banks'
+        lines = [f'Built with Kizu {VERSION}', n['time'], f'source: {n["source"]}',
+                 f'{blocks} blocks, {len(self.vars)} variables, {len(self.lists)} lists',
+                 f'{costumes} costumes, {len(self.sounds)} sounds, {files} asset files',
+                 f'static data: {n["rom"]} words, heap: {n["banks"]} {bank} of {LIST_LIMIT} words']
+        if self.stats:
+            lines.append(f'cleanup removed {self.stats["blocks"]} blocks, '
+                         f'{self.stats["declarations"]} variables and lists')
+        lines.append('https://github.com/Escartem/Kizu')
+        return {'kizu_build': {'blockId': None, 'x': 420, 'y': 50, 'width': 350, 'height': 200,
+                               'minimized': False, 'text': '\n'.join(lines)}}
 
     def write_sb3(self, path):
         proj, assets = self.project_json()

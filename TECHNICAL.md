@@ -54,7 +54,8 @@ flowchart LR
 6. **Clean up**: variables and lists that are written but never read are removed with
    their writes, and empty `if` and `repeat` blocks go away.
 7. **Write**: blocks, costumes and sounds are zipped into the `.sb3`. Names are shortened
-   unless `--names` is given.
+   unless `--names` is given. A comment on the stage records the Kizu version, the build
+   time, the source file and the project stats, unless `--no-note` is given.
 
 ## How Python maps to Scratch
 
@@ -447,6 +448,9 @@ What else to update when the project changes, so nothing gets out of date.
 
 **Performance work**
 * Measured numbers in this file (triangle strokes, frame rates) must be measured again.
+
+**Release**
+* Bump `VERSION` in `src/compiler/version.py` and add an entry to `CHANGELOG.md`.
 
 **Heap access**
 * Code that reads or writes the heap goes through `mem_read`, `mem_write` and `mem_len` in

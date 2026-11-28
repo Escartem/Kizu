@@ -2,5 +2,6 @@
 from compiler.model import CompileError
 from compiler.tables import CONST_NAME
 from compiler.driver import Compiler, compile_file
+from compiler.version import VERSION
 
-__all__ = ['CompileError', 'CONST_NAME', 'Compiler', 'compile_file']
+__all__ = ['CompileError', 'CONST_NAME', 'Compiler', 'compile_file', 'VERSION']

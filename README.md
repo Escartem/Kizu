@@ -51,6 +51,8 @@ python kizu.py examples/spin.py -o spin.sb3
 | `--json` | write the `project.json` |
 | `--keep-vars` | keep unused globals |
 | `--no-opt` | skip the dead code cleanup |
+| `--no-note` | leave out the build note on the stage (version, build time, stats) |
+| `--version` | print the Kizu version |
 | `--heap-banks N` | split memory over `N` lists for `N` times 200,000 words; each memory access gets slower |
 | `--debug py,pseudo,assets` or `--debug all` | write debug views next to the output |
 
