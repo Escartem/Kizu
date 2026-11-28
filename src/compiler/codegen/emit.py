@@ -2,7 +2,7 @@
 import ast
 
 from compiler.backend.project import fmt
-from compiler.tables import ARITH, BINOPS, CMP_FOLD, CONSTS, FOLD1, FOLD2
+from compiler.tables import ARITH, BINOPS, CMP_FOLD, CONSTS, FOLD1, FOLD2, LIST_LIMIT
 
 
 class EmitMixin:
@@ -174,13 +174,49 @@ class EmitMixin:
         return ('blk', self.p.mk('operator_mathop', {'NUM': self.J(a)},
                                  {'OPERATOR': [op, None]}))
 
-    # a pointer is a 0-based index into mem: word k of p is Scratch item p + k + 1
-    def mem_read(self, addr):
-        return ('blk', self.p.mk('data_itemoflist', {'INDEX': self.J(addr, 7)}, self.lf('mem')))
+    # a pointer is a 0-based index into mem: word k of p is Scratch item p + k + 1.
+    # With several banks, item i lives in bank (i - 1) // LIST_LIMIT. See TECHNICAL.md.
+    def bank(self, b):
+        return 'mem' if b == 0 else f'_mem{b}'
+
+    def bank_parts(self, addr):
+        """(bank, local index) pairs that may hold item addr."""
+        if self.banks == 1:
+            return [(0, addr)]
+        if addr[0] == 'num':
+            b = min(max(int(addr[1] - 1) // LIST_LIMIT, 0), self.banks - 1)
+            return [(b, ('num', addr[1] - b * LIST_LIMIT))]
+        addr = self.stable(addr)
+        return [(b, self.arith('sub', addr, ('num', b * LIST_LIMIT))) for b in range(self.banks)]
+
+    def mem_read(self, addr, text=False):
+        # out of range items read as "", so the sum (or join, for text) is the one real item
+        out = None
+        for b, i in self.bank_parts(addr):
+            item = ('blk', self.p.mk('data_itemoflist', {'INDEX': self.J(i, 7)}, self.lf(self.bank(b))))
+            if out is None:
+                out = item
+            elif text:
+                out = self.join(out, item)
+            else:
+                out = self.arith('add', out, item)
+        return out
 
     def mem_write(self, addr, v):
-        return self.p.mk('data_replaceitemoflist',
-                         {'INDEX': self.J(addr, 7), 'ITEM': self.J(v, 10)}, self.lf('mem'))
+        # replacing an out of range item does nothing, so every bank gets the write
+        parts = self.bank_parts(addr)
+        if len(parts) > 1:
+            v = self.stable(v)
+        for b, i in parts:
+            self.emit(self.p.mk('data_replaceitemoflist',
+                                {'INDEX': self.J(i, 7), 'ITEM': self.J(v, 10)}, self.lf(self.bank(b))))
+
+    def mem_len(self):
+        out = None
+        for b in range(self.banks):
+            n = ('blk', self.p.mk('data_lengthoflist', fields=self.lf(self.bank(b))))
+            out = n if out is None else self.arith('add', out, n)
+        return out
 
     def heap_addr(self, base, i):
         """Scratch item index of word i of base."""

@@ -51,6 +51,7 @@ python kizu.py examples/spin.py -o spin.sb3
 | `--json` | write the `project.json` |
 | `--keep-vars` | keep unused globals |
 | `--no-opt` | skip the dead code cleanup |
+| `--heap-banks N` | split memory over `N` lists for `N` times 200,000 words; each memory access gets slower |
 | `--debug py,pseudo,assets` or `--debug all` | write debug views next to the output |
 
 **Avoid opening compiled projects in the Scratch or TurboWarp editor.** They hold
@@ -67,7 +68,7 @@ player instead (the TurboWarp player page, or a packaged project).
 * **Textures** from `.png` files
 * **Sound** from `.wav` and `.mp3` files or made with `synth`, on separate channels, with looping music, fades and positional effects
 * **Input**: keyboard and mouse, with pressed and released events
-* **Memory**: structs, pointers, arrays and dictionaries
+* **Memory**: structs, pointers, arrays and dictionaries, with more than 200,000 words using heap banks
 * **TurboWarp support**: custom stage size, 60 fps, high quality pen, fencing off
 
 ## Writing code
@@ -107,7 +108,8 @@ Things to know:
 * Functions are not re-entrant unless marked `@recursive`.
 * Functions run without screen refresh. Mark a function `@nowarp` if it needs to wait.
 * Scratch compares text without case, so the dictionary keys `"A"` and `"a"` are the same.
-* Memory is one Scratch list, limited to 200,000 items.
+* Memory holds 200,000 words. `--heap-banks N` raises that to `N` times 200,000, and
+  `alloc` stops the project with an `error` message when it runs out.
 
 [API.md](API.md) lists every function. [TECHNICAL.md](TECHNICAL.md) explains how the
 compiler and the renderers work.
@@ -124,6 +126,7 @@ compiler and the renderers work.
 | `text` | text with stroke or TrueType fonts |
 | `input` | keyboard and mouse with pressed and released events |
 | `sound` | effects and music on separate channels, master volume, fades, positional sound |
+| `sys` | read-only system values: heap usage, static data size, free lists, stack depth |
 
 The libraries are written in the same Python subset, in `src/lib/`. Only the functions
 your program calls end up in the project.

@@ -41,7 +41,7 @@ class ExprMixin:
                 if n.attr == 'size':
                     return ('num', self.structs[v.id].size)
                 self.err(n, f'{v.id}.{n.attr}: only .size and .array(n) exist on a struct type')
-        return self.mem_read(self.field_addr(n))
+        return self.mem_read(self.field_addr(n), self.typeof(n, self.fn) == STR)
 
     def x_UnaryOp(self, n):
         a = self.expr(n.operand)

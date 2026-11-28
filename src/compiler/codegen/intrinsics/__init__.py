@@ -5,7 +5,9 @@ from compiler.codegen.intrinsics.io import InputIntrinsics
 from compiler.codegen.intrinsics.sound import SoundIntrinsics
 from compiler.codegen.intrinsics.strings import StringIntrinsics
 from compiler.codegen.intrinsics.core import CoreIntrinsics
+from compiler.codegen.intrinsics.memory import MemoryIntrinsics
 
 
-class IntrinsicsMixin(PenIntrinsics, SpriteIntrinsics, InputIntrinsics, SoundIntrinsics, StringIntrinsics, CoreIntrinsics):
+class IntrinsicsMixin(PenIntrinsics, SpriteIntrinsics, InputIntrinsics, SoundIntrinsics, StringIntrinsics, CoreIntrinsics,
+                      MemoryIntrinsics):
     pass

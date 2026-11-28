@@ -51,9 +51,9 @@ class StmtMixin:
                 if self.typeof(v, self.fn) == STR:
                     self.err(tgt, 'strings are immutable')
                 addr = self.heap_addr(self.expr(v), self.expr(tgt.slice))
-                self.emit(self.mem_write(addr, op))
+                self.mem_write(addr, op)
         elif isinstance(tgt, ast.Attribute):
-            self.emit(self.mem_write(self.field_addr(tgt), op))
+            self.mem_write(self.field_addr(tgt), op)
         else:
             self.err(tgt, 'unsupported assignment target')
 
@@ -154,7 +154,7 @@ class StmtMixin:
                     self.err(t, 'cannot update a whole struct: update its fields')
                 addr = self.heap_addr(self.expr(t.value), self.expr(t.slice))
             addr = self.stable(addr)
-            self.emit(self.mem_write(addr, self.arith(op, self.mem_read(addr), rhs)))
+            self.mem_write(addr, self.arith(op, self.mem_read(addr, self.typeof(t, self.fn) == STR), rhs))
         else:
             self.err(n, 'unsupported augmented assignment target')
 

@@ -97,7 +97,7 @@ class CallMixin:
                 v = ('num', S.defaults[name])
             else:
                 continue
-            self.emit(self.mem_write(self.heap_addr(p, ('num', i)), v))
+            self.mem_write(self.heap_addr(p, ('num', i)), v)
         return p
 
     def struct_call(self, n, S, attr, direct, stmt):

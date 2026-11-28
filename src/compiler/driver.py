@@ -13,13 +13,14 @@ from compiler.codegen.intrinsics import IntrinsicsMixin
 from compiler.codegen.stmts import StmtMixin
 from compiler.frontend.loader import LoaderMixin
 from compiler.frontend.typesys import TypesMixin
-from compiler.tables import LIB_DIR, PRELUDE
+from compiler.model import CompileError
+from compiler.tables import LIB_DIR, LIST_LIMIT, PRELUDE
 
 
 class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, IntrinsicsMixin, StmtMixin, AssetMixin):
     """Loads the sources, resolves types, then emits the main script and the used functions."""
 
-    def __init__(self, entry, minify=True, optimize=True, keep_globals=False, keep=()):
+    def __init__(self, entry, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1):
         self.p = Project(minify)
         self.entry = os.path.abspath(entry)
         self.optimize = optimize
@@ -28,7 +29,12 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         self.lazy = {}          # constant name: (static call node, path), built on first use
         self.funcs = {}
         self.structs = {}
-        self.arrays = {'mem', '_free'}   # Scratch lists, 0-indexed in the source
+        if heap_banks < 1:
+            raise CompileError(f'heap banks must be at least 1, got {heap_banks}')
+        self.banks = heap_banks
+        self.arrays = {'_free'}   # Scratch lists, 0-indexed in the source
+        if heap_banks == 1:
+            self.arrays.add('mem')
         self.dicts = set()
         self.consts = {}
         self.gvars = []
@@ -54,6 +60,9 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         self.consts['STAGE_W'] = 480
         self.consts['STAGE_H'] = 360
         self.consts['SOUND_CHANNELS'] = 4
+        self.consts['LIST_LIMIT'] = LIST_LIMIT
+        self.consts['HEAP_BANKS'] = heap_banks
+        self.consts['HEAP_LIMIT'] = heap_banks * LIST_LIMIT
         self.load(PRELUDE)
         self.load(entry)
         self.prepare()
@@ -64,25 +73,38 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         self.buf = []
         for g in self.gvars:
             self.emit(self.set_var(g, ('num', 0)))
-        if 'mem' in self.p.lists:
-            mem = self.lf('mem')
-            self.emit(self.p.mk('data_deletealloflist', fields=mem))
-            if len(self.rom) > 1:
-                self.p.list_init['_rom'] = self.rom
-                rom = self.lf('_rom')
-                self.emit(self.set_var('_rc', ('num', 0)))
-                body = [self.change_var('_rc', ('num', 1)),
-                        self.p.mk('data_addtolist', {'ITEM': self.J(('blk', self.p.mk(
-                            'data_itemoflist', {'INDEX': self.J(('var', '_rc'), 7)}, rom)), 10)}, mem)]
-                count = ('blk', self.p.mk('data_lengthoflist', fields=rom))
-                self.emit(self.p.mk('control_repeat', dict({'TIMES': self.J(count, 6)},
-                                                            **self.stack('SUBSTACK', body))))
-            else:
-                self.emit(self.p.mk('data_addtolist', {'ITEM': [1, [10, '0']]}, mem))
+        if any(self.bank(b) in self.p.lists for b in range(self.banks)):
+            if len(self.rom) > self.banks * LIST_LIMIT:
+                raise CompileError(f'static data needs {len(self.rom)} words, more than the heap holds '
+                                   f'({self.banks * LIST_LIMIT}): compile with more --heap-banks')
+            for b in range(self.banks):
+                self.emit(self.p.mk('data_deletealloflist', fields=self.lf(self.bank(b))))
+            for b in range(self.banks):
+                self.copy_rom(b, self.rom[b * LIST_LIMIT:(b + 1) * LIST_LIMIT])
+        if '_romsz' in self.p.vars:
+            self.emit(self.set_var('_romsz', ('num', len(self.rom))))
         for name in ('_free', '_stack'):
             if name in self.p.lists:
                 self.emit(self.p.mk('data_deletealloflist', fields=self.lf(name)))
         return self.buf
+
+    def copy_rom(self, b, words):
+        """Fill bank b with its part of the static segment."""
+        mem = self.lf(self.bank(b))
+        if len(words) == 1:
+            self.emit(self.p.mk('data_addtolist', {'ITEM': self.J(('num', words[0]), 10)}, mem))
+        if len(words) < 2:
+            return
+        name = '_rom' if b == 0 else f'_rom{b}'
+        self.p.list_init[name] = words
+        rom = self.lf(name)
+        self.emit(self.set_var('_rc', ('num', 0)))
+        body = [self.change_var('_rc', ('num', 1)),
+                self.p.mk('data_addtolist', {'ITEM': self.J(('blk', self.p.mk(
+                    'data_itemoflist', {'INDEX': self.J(('var', '_rc'), 7)}, rom)), 10)}, mem)]
+        count = ('blk', self.p.mk('data_lengthoflist', fields=rom))
+        self.emit(self.p.mk('control_repeat', dict({'TIMES': self.J(count, 6)},
+                                                    **self.stack('SUBSTACK', body))))
 
     def compile_func_body(self, f):
         self.fn = f
@@ -151,7 +173,7 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
 
     def kept_names(self):
         """Names the cleanup must keep. With keep_globals, that includes the entry file's globals."""
-        names = {k for n in self.keep for k in (n, n + '.k', n + '.v')}
+        names = {k for n in self.keep for k in (n, n + '.k', n + '.v')} | {'_panic'}
         if not self.keep_globals:
             return names
         for s, path in self.main:
@@ -163,5 +185,5 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         return names
 
 
-def compile_file(path, minify=True, optimize=True, keep_globals=False, keep=()):
-    return Compiler(path, minify, optimize, keep_globals, keep).compile_all()
+def compile_file(path, minify=True, optimize=True, keep_globals=False, keep=(), heap_banks=1):
+    return Compiler(path, minify, optimize, keep_globals, keep, heap_banks).compile_all()

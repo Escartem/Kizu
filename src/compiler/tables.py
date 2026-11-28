@@ -7,6 +7,7 @@ import re
 
 LIB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'lib')
 PRELUDE = os.path.join(LIB_DIR, 'prelude.py')
+LIST_LIMIT = 200000      # items a Scratch list can grow to with add/insert
 
 
 # Python name: operator_mathop OPERATOR field

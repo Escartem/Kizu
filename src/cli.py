@@ -17,6 +17,8 @@ def main(argv=None):
                     help='keep readable variable/procedure names (default: minified)')
     ap.add_argument('--keep-vars', action='store_true',
                     help="keep the main file's globals even if never read (for monitors)")
+    ap.add_argument('--heap-banks', type=int, default=1, metavar='N',
+                    help='split the heap over N lists of 200,000 words each (default 1)')
     ap.add_argument('--no-opt', action='store_true', help='skip dead code/variable cleanup')
     ap.add_argument('--debug', default='',
                     help='comma-separated views: py (lowered source), pseudo (decompiled final blocks), '
@@ -26,7 +28,7 @@ def main(argv=None):
     out = args.output or os.path.splitext(args.source)[0] + '.sb3'
     try:
         proj = compile_file(args.source, minify=not args.names, optimize=not args.no_opt,
-                            keep_globals=args.keep_vars)
+                            keep_globals=args.keep_vars, heap_banks=args.heap_banks)
     except CompileError as e:
         print(f'error: {e}', file=sys.stderr)
         return 1

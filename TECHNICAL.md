@@ -83,7 +83,7 @@ so each branch ends with its return.
 
 ## Memory
 
-Everything that is not a plain variable lives in `mem`, one Scratch list used as linear
+Everything that is not a plain variable lives in `mem`, Scratch lists used as linear
 memory. A pointer is a 0-based index into it, and 0 is null.
 
 ```
@@ -100,7 +100,31 @@ heap              grows at the end
 * **Structs**: one word per field, in declaration order. `p.x` reads `mem[p + offset]`.
   `Struct.array(n)` is one block of `n * size` words, and `pts[i]` is an address.
 
-The list limit of Scratch caps `mem` at 200,000 items.
+* **Overflow**: `alloc` checks the size first and calls `panic`, which shows the message in
+  an `error` monitor and stops the project. Without it, adding to a full list does
+  nothing and later blocks would overlap.
+
+### Heap banks
+
+Scratch lists stop growing at 200,000 items, so one list caps the heap at 200,000 words.
+`--heap-banks N` splits it over N lists: `mem`, `_mem1`, `_mem2`... Word `a` lives in
+bank `a // 200000`. A block can only name a fixed list, so every access reaches all
+banks and relies on two Scratch rules:
+
+* `item i of list` gives an empty string when `i` is out of range, and the empty string
+  counts as 0. A read is the sum of `item a + 1 - k * 200000` of each bank `k`: one
+  term is the word, the others are 0. Text fields are joined instead of added.
+* `replace item i` does nothing when `i` is out of range, so a write goes to every bank.
+
+Constant addresses, like static data, go straight to their bank. `alloc` appends to
+the first bank that is not full, and the static data is split into one `_rom` list per
+bank. With one bank the code is the same as before.
+
+Each access costs one lookup per bank. The physics demo in scratch-vm runs at 5.5 fps
+with 1 bank, 3.3 with 2 and 1.6 with 4.
+
+Only the prelude and the compiler touch the lists. With more than one bank, `mem` is
+not a name programs can use; the `sys` library reads the sizes.
 
 ## Assets
 
@@ -329,6 +353,11 @@ These behaviors were checked in the scratch-vm and scratch-render sources.
   waits must be in main code or in `@nowarp` functions.
 * **Case**: Scratch compares text without case, except costume names. `ord()` uses one
   costume per printable character and reads back the costume number.
+* **List limit**: only `add to list` and `insert at` stop at 200,000 items. `replace item`
+  and `item of` take any index, and an index out of range reads as an empty string or
+  writes nothing. Heap banks rely on this.
+* **Stop all** also removes speech bubbles, so `panic` shows its message in a variable
+  monitor, which stays.
 * **Random**: `pick random` returns whole numbers unless an input contains a `.`. Kizu
   keeps `1.0` as `1.0` so `random(0, 1.0)` returns fractions.
 
@@ -418,6 +447,12 @@ What else to update when the project changes, so nothing gets out of date.
 
 **Performance work**
 * Measured numbers in this file (triangle strokes, frame rates) must be measured again.
+
+**Heap access**
+* Code that reads or writes the heap goes through `mem_read`, `mem_write` and `mem_len` in
+  `codegen/emit.py`, or the `_heap_*` built-ins in `codegen/intrinsics/memory.py`, so it
+  works with several banks. Never emit list blocks on `mem` directly.
+* A new heap test with banks goes in `tests/test_memory.py`, which shrinks the bank size.
 
 **New example**
 * Make sure it compiles. Mention it in the README if it shows a new feature.

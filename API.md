@@ -18,7 +18,7 @@ functions need an import, such as `from r3d import *`.
   [Memory](#memory), [Time](#time), [Pen and sprite](#pen-and-sprite), [Input](#input),
   [Sound](#sound), [Assets](#assets), [Project](#project)
 * Libraries: [gfx](#gfx), [input](#input-library), [text](#text-library), [sound](#sound-library),
-  [r3d](#r3d), [rt](#rt), [phys](#phys), [fx](#fx)
+  [r3d](#r3d), [rt](#rt), [phys](#phys), [fx](#fx), [sys](#sys)
 
 ## Built-ins
 
@@ -103,6 +103,10 @@ Dictionaries are declared at the top level of a file. Keys are compared without 
 | `p[i]`, `p[i] = v` | read and write word `i` of a pointer |
 | `static([1, 2, 3])` | pointer to constant data stored in the project |
 | `push(v)`, `pop()` | a shared stack |
+| `panic(msg)` | show `msg` in an `error` monitor and stop the project; `alloc` calls it when the heap is full |
+| `HEAP_LIMIT` | words the heap can hold, 200,000 per bank |
+| `HEAP_BANKS` | lists the heap is split over, from `--heap-banks` |
+| `LIST_LIMIT` | items a Scratch list can hold, 200,000 |
 
 **Structs**: a class with typed fields is a struct stored in memory.
 
@@ -609,3 +613,27 @@ while True:
 | `water_drop(x, z, strength)` | start waves at (x, z): 0.02 is a raindrop, 0.15 a stone; `DROP` particles do it when they land |
 | `water_height(x, z)` | surface height |
 
+## sys
+
+Read-only system information. Sizes are in words, one list item each.
+
+```python
+from sys import *
+
+draw_text(f"heap: {heap_used()} / {heap_capacity()}", -220, 150, 12, 0xFFFFFF)
+```
+
+| Function | Description |
+|---|---|
+| `heap_used()` | words in use, static data and freed blocks included |
+| `heap_capacity()` | words the heap can hold |
+| `heap_left()` | words that can still be allocated past the end of the heap |
+| `heap_banks()` | lists the heap is split over |
+| `bank_size()` | words one bank holds |
+| `bank_used(b)` | words in use in bank `b` |
+| `rom_size()` | words of static data: the null word, `static()` and `load()` results |
+| `heap_dynamic()` | words allocated at run time |
+| `free_blocks()` | freed blocks waiting to be reused |
+| `free_words()` | words held by freed blocks, size words included |
+| `stack_depth()` | words on the `push`/`pop` and `@recursive` stack |
+| `sound_channels()` | sounds that can play at the same time |

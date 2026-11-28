@@ -247,6 +247,10 @@ class _Decompiler:
                 out.append(f'{pad}set_volume({self.inp(b, "VOLUME")})')
             elif op == 'sound_seteffectto':
                 out.append(f'{pad}set_sound_effect({self.field(b, "EFFECT")!r}, {self.inp(b, "VALUE")})')
+            elif op == 'data_showvariable':
+                out.append(f'{pad}show_variable({self.field(b, "VARIABLE")})')
+            elif op == 'control_stop':
+                out.append(f'{pad}stop({self.field(b, "STOP_OPTION")!r})')
             elif op == 'sensing_askandwait':
                 out.append(f'{pad}ask({self.inp(b, "QUESTION")})')
             else:
