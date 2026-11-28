@@ -9,20 +9,44 @@ import os
 
 from compiler.assets.audio import AudioError, probe, synth_wav
 from compiler.assets.hershey import parse_jhf
-from compiler.assets.mesh import parse_obj
+from compiler.assets.mesh import parse_obj, parse_uv_obj
 from compiler.assets.png import PNGError, decode as png_decode
 from compiler.assets.texture import slice_texture
 from compiler.assets.ttf import FontError, TrueType, svg_path
 from compiler.model import CompileError
 
 
-ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5}
+ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5,
+               'pixels': 6, 'uv_mesh': 7}
 EXT_KIND = {'.obj': 'mesh', '.jhf': 'stroke_font', '.ttf': 'vector_font', '.png': 'texture',
             '.wav': 'sound', '.mp3': 'sound'}
 OPTIONS = {'mesh': {'color', 'fit'}, 'stroke_font': set(), 'vector_font': {'colors'},
-           'texture': {'split'}, 'sound': set()}
+           'texture': {'split'}, 'sound': set(), 'pixels': {'shades', 'mips'}, 'uv_mesh': {'fit', 'zup', 'scale'}}
+VARIANTS = {('texture', 'pixels'): 'pixels', ('mesh', 'uv'): 'uv_mesh'}   # load(..., pixels=1) and so on
+
+
+def variant(kind, opts):
+    """Asset kind after options that change the format, and the options left."""
+    for (base, flag), k in VARIANTS.items():
+        if kind == base and opts.get(flag):
+            return k, {o: v for o, v in opts.items() if o != flag}
+    return kind, opts
 GLYPHS = [chr(c) for c in range(33, 127)]     # printable ASCII except space
 EM_PX = 100                                  # glyph costume pixels per em
+
+
+def half_size(img):
+    """Image at half the width and height, each pixel the average of up to 2 by 2."""
+    h, w = len(img), len(img[0])
+    nh, nw = max(h // 2, 1), max(w // 2, 1)
+    out = []
+    for y in range(nh):
+        row = []
+        for x in range(nw):
+            px = [img[min(y * 2 + dy, h - 1)][min(x * 2 + dx, w - 1)] for dy in (0, 1) for dx in (0, 1)]
+            row.append(tuple(sum(p[c] for p in px) / 4 for c in range(3)))
+        out.append(row)
+    return out
 
 
 class AssetMixin:
@@ -75,7 +99,8 @@ class AssetMixin:
         if fn == 'load' and call.args:
             p = self.path_eval(call.args[0], True)
             if p:
-                return EXT_KIND.get(os.path.splitext(p)[1].lower())
+                flags = {kw.arg: self.const_eval(kw.value) for kw in call.keywords}
+                return variant(EXT_KIND.get(os.path.splitext(p)[1].lower()), flags)[0]
         return None
 
     # Loading
@@ -104,6 +129,7 @@ class AssetMixin:
         rel = os.path.relpath(path, os.path.dirname(self.entry))
         if kind is None:
             self.err(node, f'load: no loader for {ext!r} files ({", ".join(sorted(EXT_KIND))})')
+        kind, opts = variant(kind, opts)
         bad = set(opts) - OPTIONS[kind]
         if bad:
             self.err(node, f'load: {kind} assets take no option(s) {", ".join(sorted(bad))}'
@@ -130,6 +156,36 @@ class AssetMixin:
     # Loaders: (path, options, future pointer, info) to data words
     def asset_mesh(self, path, opts, ptr, info):
         return parse_obj(path, int(opts.get('color', 0xCCCCCC)), opts.get('fit', 0))
+
+    def asset_uv_mesh(self, path, opts, ptr, info):
+        return parse_uv_obj(path, opts.get('fit', 0), bool(opts.get('zup', 0)), opts.get('scale', 1))
+
+    def asset_pixels(self, path, opts, ptr, info):
+        """Texels in the _texels list, which the project file fills without the list limit.
+        Returns [w, h, shades, levels, then first texel, width, height per level].
+        shades=n stores n copies of each level, from full brightness down to 1/n.
+        Levels are mipmaps, each half the size of the one before (mips=0 for one)."""
+        with open(path, 'rb') as fh:
+            w, h, rows = png_decode(fh.read())
+        shades = max(int(opts.get('shades', 1)), 1)
+        levels = [[px[:3] for px in row] for row in rows]
+        levels = [levels]
+        while opts.get('mips', 1) and (len(levels[-1]) > 1 or len(levels[-1][0]) > 1):
+            levels.append(half_size(levels[-1]))
+        texels = self.p.list_init.setdefault('_texels', [])
+        self.p.lst('_texels')
+        first = len(texels)
+        desc = [w, h, shades, len(levels)]
+        for img in levels:
+            desc += [len(texels), len(img[0]), len(img)]
+            for k in range(shades):
+                f = (shades - k) / shades
+                for row in img:
+                    for px in row:
+                        r, g, b = (int(c * f + 0.5) for c in px)
+                        texels.append(r * 65536 + g * 256 + b)
+        info['texels'] = len(texels) - first
+        return desc
 
     def asset_stroke_font(self, path, opts, ptr, info):
         return parse_jhf(path, ptr)

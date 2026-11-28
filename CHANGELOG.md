@@ -3,6 +3,15 @@
 Versions follow `MAJOR.MINOR.PATCH`. The number lives in `src/compiler/version.py` and is
 written into every compiled project.
 
+## 0.3.0
+
+* `raster` library: a pixel rasterizer with perspective-correct textures, a depth buffer,
+  mipmaps, a sun, ambient and point lights through shade copies, and baked lighting.
+* `load(png, pixels=1, shades=n, mips=0)` and `load(obj, uv=1, zup=1, scale=s)`.
+* `examples/raster_hall.py`, a torch-lit hall with collisions and crates you can push,
+  kick and stack, using new 64 and 128 px textures from `src/tools/gen_textures.py`.
+* `raster_detail(bias)` and `raster_runs()` to trade texture sharpness for pen lines.
+
 ## 0.2.0
 
 * `alloc` stops the project with an `error` message when the heap is full, instead of

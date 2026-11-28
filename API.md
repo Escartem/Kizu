@@ -18,7 +18,7 @@ functions need an import, such as `from r3d import *`.
   [Memory](#memory), [Time](#time), [Pen and sprite](#pen-and-sprite), [Input](#input),
   [Sound](#sound), [Assets](#assets), [Project](#project)
 * Libraries: [gfx](#gfx), [input](#input-library), [text](#text-library), [sound](#sound-library),
-  [r3d](#r3d), [rt](#rt), [phys](#phys), [fx](#fx), [sys](#sys)
+  [r3d](#r3d), [raster](#raster), [rt](#rt), [phys](#phys), [fx](#fx), [sys](#sys)
 
 ## Built-ins
 
@@ -223,9 +223,11 @@ play_sound_on(2, COIN, 70, 5, 60)           # half a semitone up, on the right
 | Extension | Kind constant | Options |
 |---|---|---|
 | `.obj` | `ASSET_MESH` | `color`: triangle color; `fit`: scale the model to this radius |
+| `.obj` with `uv=1` | `ASSET_UV_MESH` | for `raster`: `fit`; `zup`: 1 for Z-up files such as Blender's; `scale` |
 | `.jhf` | `ASSET_STROKE_FONT` | |
 | `.ttf` | `ASSET_VECTOR_FONT` | `colors`: list of colors to draw text in |
 | `.png` | `ASSET_TEXTURE` | `split`: 0 skips the extra costumes used for close views, for a smaller project |
+| `.png` with `pixels=1` | `ASSET_PIXELS` | for `raster`: `shades`: copies for lighting, 16 is smooth; `mips`: 0 for no mipmaps |
 | `.wav`, `.mp3` | `ASSET_SOUND` | |
 
 An asset assigned to an ALL_CAPS name is only included if the name is used.
@@ -427,6 +429,60 @@ while True:
 
 `Vec3` (`x`, `y`, `z`) and `Mesh` (`nv`, `nt`, `pos`, `tri`, `view`, `nq`, `quad`) are
 structs you can read directly.
+
+## raster
+
+Software rasterizer: every pixel is textured with perspective and depth tested, then the
+frame is drawn with the pen. Textures stay sharp at any distance and nothing shifts as the
+camera moves. The cost grows with the number of pixels on screen, not with the scene.
+It uses the `r3d` camera: `camera`, `mat_new` and `transform` work the same.
+
+```python
+from raster import *
+
+FLOOR = load(Path("floor.png"), pixels=1, shades=16)     # lit by raster_light and raster_point
+ROOM = load(Path("room.obj"), uv=1, zup=1)                # a mesh with texture coordinates
+BAKED = load(Path("room.png"), pixels=1)                  # lighting baked into the texture
+
+raster_init(70, 1)
+floor = raster_grid(16, 16, 16, 16, 1)
+model = mat_new()
+while True:
+    camera(0, 1.6, 6, 0, 0)
+    raster_draw(floor, FLOOR, model)
+    raster_draw(ROOM, BAKED, model)
+    raster_present()
+```
+
+| Function | Description |
+|---|---|
+| `raster_init(fov, res)` | set up the buffers; vertical `fov` in degrees; `res` stage pixels per buffer pixel (1 full, 2 half) |
+| `raster_draw(mesh, tex, model)` | draw a mesh with a `pixels=1` texture, placed by `model`; returns 0 when out of view |
+| `raster_present()` | put the frame on the stage and start the next one |
+| `raster_background(color)` | color where nothing is drawn |
+| `raster_near(d)` | near plane distance (default 0.05) |
+| `raster_light(x, y, z, strength, ambient)` | sun towards (x, y, z), plus ambient light |
+| `raster_point(i, x, y, z, radius, strength)` | point light `i` (0 to 3), fading to 0 at `radius`; strength 0 turns it off |
+| `raster_detail(bias)` | mipmap bias: 0 is sharpest, 1 uses textures half as detailed for fewer pen lines |
+| `raster_triangles()` | triangles filled this frame |
+| `raster_runs()` | pen lines the last `raster_present` drew, the main cost of detailed textures |
+| `raster_size()` | buffer pixels per frame |
+
+Lighting only applies to textures loaded with `shades`. It is computed at the corners of
+each triangle, so split big surfaces into cells (`raster_grid`) to light them smoothly.
+Textures without `shades` show as they are, which suits lighting baked in Blender.
+
+**Meshes**
+
+| Function | Description |
+|---|---|
+| `raster_grid(w, d, nx, nz, tile)` | flat grid facing up, `nx` by `nz` cells; the texture repeats `tile` times per unit |
+| `raster_box(hx, hy, hz, tile)` | box with half sizes; `tile` 0 puts the whole texture on each face |
+| `raster_mesh_new(nv, nt)` | empty mesh |
+| `raster_vertex(m, i, x, y, z)` | set vertex `i` |
+| `raster_triangle(m, i, a, b, c, u0, t0, u1, t1, u2, t2)` | set triangle `i`, counter-clockwise from the front; `u`, `t` from 0 to 1, `t` from the top |
+| `raster_quad(m, i, a, b, c, d, us, ts)` | triangles `i` and `i + 1`; the texture repeats `us` by `ts` times |
+| `raster_bounds(m)` | compute the bounding sphere once the vertices are set |
 
 ## rt
 

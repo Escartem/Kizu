@@ -1,0 +1,25 @@
+"""Software rasterizer: textured triangles drawn pixel by pixel into a color buffer and a
+depth buffer, then put on the stage with the pen. See TECHNICAL.md for how it works.
+
+Every pixel gets the exact texel for its depth, so textures stay sharp and steady at any
+distance. The cost grows with the number of pixels, so lower the resolution with
+raster_init for big stages or slow machines.
+
+Uses the r3d camera: right-handed, y up, the camera looks down -z, front faces are
+counter-clockwise.
+
+Import the package, not its parts:
+    setup       raster_init and settings
+    light       sun, ambient and point lights for textures with shades
+    mesh        meshes with texture coordinates
+    draw        transform, culling, clipping and filling
+    present     drawing the buffer with the pen
+"""
+
+from gfx import *
+from r3d.camera import *
+from raster.light import *
+from raster.setup import *
+from raster.mesh import *
+from raster.draw import *
+from raster.present import *

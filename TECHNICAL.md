@@ -138,6 +138,8 @@ pointer holds the asset kind, so libraries can check what they receive.
 | `.jhf` | `ASSET_STROKE_FONT` | glyph polylines |
 | `.ttf` | `ASSET_VECTOR_FONT` | one SVG costume per character and color, plus metrics |
 | `.png` | `ASSET_TEXTURE` | row strip costumes, plus a descriptor |
+| `.png`, `pixels=1` | `ASSET_PIXELS` | `[w, h, shades, levels, first texel, width, height per level]`, texels in `_texels` |
+| `.obj`, `uv=1` | `ASSET_UV_MESH` | `[nv, nt, center, radius, x y z per vertex, a b c u0 t0 u1 t1 u2 t2 wrap per triangle]` |
 | `.wav`, `.mp3` | `ASSET_SOUND` | `[sound number, length in seconds]` |
 
 All readers use only the Python standard library. WAV files can be PCM, IMA ADPCM or
@@ -222,6 +224,57 @@ pixels are split into thinner strips. Rows overlap by 0.35 px to hide seams.
   rows are drawn as a pen line of the average color. Longer rows are stamped in 2 or 4
   pieces. Of a row reaching behind the camera, only the pieces in front are stamped; the
   face is filled flat underneath, or the ground plane shows for `draw_ground` faces.
+
+## Pixel rasterizer
+
+The `raster` library draws like a GPU does, one pixel at a time, into two lists the size
+of the buffer: colors and depths.
+
+* **Textures** live in the `_texels` list, one color per texel. The project file fills it,
+  so it is not held to the 200,000 item limit and does not share the heap banks. Each
+  `shades` copy is darker by `1 / shades`, and each mipmap level holds all its shades.
+* **Per mesh**: the bounding sphere is tested against the view first. Then the vertices are
+  moved to view space, back faces are dropped and triangles crossing the near plane are
+  clipped.
+* **Per triangle**: 1 / depth, u / depth and t / depth change linearly across the screen,
+  so their gradients along x and y are worked out once from the plane through the three
+  corners. Rows are filled between the edges with pixel centers on whole coordinates
+  (`ceil`), so neighbors never overlap or leave gaps. The mipmap level comes from the
+  ratio of texture area to screen area, rounded to the nearest level.
+* **Per pixel**: one depth compare, one division to get back u and t, one texel read. That
+  is all; nothing depends on thresholds that switch as the camera moves.
+* **Depth**: each frame adds 4096 to the stored depths, so the depth buffer never needs
+  clearing: any depth from an older frame is smaller. 1 / depth stays under 1000 since the
+  near plane is at least 0.001.
+* **Lighting**: with `shades`, the light at each corner (sun, ambient, point lights with a
+  squared falloff) becomes a shade index that is interpolated like u and t. The pixel reads
+  its texel from that shade copy, so there is no color math per pixel. Baked lighting needs
+  nothing: the texture already holds it.
+* **Output**: each row is drawn with one pen line per run of same-colored pixels, from the
+  center of its first pixel to the center of its last, with the pen as wide as a pixel.
+  Reading a pixel also resets it to the background color for the next frame.
+
+**Texture size.** A pixel reads one texel whatever the texture size, so big textures cost
+storage, not fill time. They do cost pen lines: finer detail means shorter runs of one
+color. Measured on the hall demo at 480 by 360 (5 textures, 1164 triangles drawn):
+
+| Textures | Shades | Texels | project.json | Pen lines per frame |
+|---|---|---|---|---|
+| 16 px | 16 | 27,280 | 1.3 MB | 47,721 |
+| 64 px | 8 | 218,440 | 2.8 MB | 76,010 |
+| 64 px | 16 | 436,880 | 4.5 MB | 74,297 |
+| 128 px | 8 | 873,800 | 8.0 MB | 81,485 |
+| 128 px | 16 | 1,747,600 | 14.9 MB | 78,499 |
+
+The baked room from the reference project draws 51,707 lines in its first view. With 64 px
+textures and 16 shades, `raster_detail(0.5)` brings the hall to 67,541 and `raster_detail(1)`
+to 54,725. Each texture costs `w * h * shades * 4 / 3` texels with mipmaps, about 8.5 bytes
+each in `project.json`. Shades do not change the pen lines, only the storage; with 8 shades
+the light shows bands.
+
+Without TurboWarp, scratch-vm runs the blocks one by one and the full-stage demos draw
+about one frame per second. TurboWarp compiles them to JavaScript; the room this design
+comes from runs at 60 fps there at 480 by 360.
 
 ## Ray tracing
 
@@ -451,6 +504,12 @@ What else to update when the project changes, so nothing gets out of date.
 
 **Release**
 * Bump `VERSION` in `src/compiler/version.py` and add an entry to `CHANGELOG.md`.
+
+**Raster library**
+* A new per-pixel attribute needs a gradient pair in `_ra_tri`, a start value in `_ra_rows`,
+  a step in the span functions and a slot in the clip buffers (`_ra_ci`, `_ra_co`).
+* Changing the `pixels` or `uv_mesh` layouts: `asset_pixels` and `parse_uv_obj`, the raster
+  library and the asset table above.
 
 **Heap access**
 * Code that reads or writes the heap goes through `mem_read`, `mem_write` and `mem_len` in
