@@ -1,0 +1,248 @@
+"""Asset loading: load(Path(...), options) reads a file at compile time.
+
+The file extension picks the loader. load() evaluates to a pointer to the asset data,
+and mem[p - 1] holds its kind (an ASSET_* constant). Paths are relative to the file
+that contains the Path(...).
+"""
+import ast
+import os
+
+from compiler.assets.audio import AudioError, probe, synth_wav
+from compiler.assets.hershey import parse_jhf
+from compiler.assets.mesh import parse_obj
+from compiler.assets.png import PNGError, decode as png_decode
+from compiler.assets.texture import slice_texture
+from compiler.assets.ttf import FontError, TrueType, svg_path
+from compiler.model import CompileError
+
+
+ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5}
+EXT_KIND = {'.obj': 'mesh', '.jhf': 'stroke_font', '.ttf': 'vector_font', '.png': 'texture',
+            '.wav': 'sound', '.mp3': 'sound'}
+OPTIONS = {'mesh': {'color', 'fit'}, 'stroke_font': set(), 'vector_font': {'colors'},
+           'texture': {'split'}, 'sound': set()}
+GLYPHS = [chr(c) for c in range(33, 127)]     # printable ASCII except space
+EM_PX = 100                                  # glyph costume pixels per em
+
+
+class AssetMixin:
+    # Compile-time paths
+    def path_eval(self, n, quiet=False):
+        """Absolute path of a compile-time path expression, or None when quiet."""
+        base = os.path.dirname(os.path.abspath(self.path))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'Path':
+            parts = []
+            for a in n.args:
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    parts.append(a.value)
+                else:
+                    sub = self.path_eval(a, True)
+                    if sub is None:
+                        if quiet:
+                            return None
+                        self.err(n, 'Path(...) takes string literals or other paths')
+                    parts.append(sub)
+            return os.path.normpath(os.path.join(base, *parts))
+        if isinstance(n, ast.Name) and n.id in self.paths:
+            return self.paths[n.id]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div):
+            left = self.path_eval(n.left, quiet)
+            if left is None:
+                return None
+            if isinstance(n.right, ast.Constant) and isinstance(n.right.value, str):
+                return os.path.normpath(os.path.join(left, n.right.value))
+            right = self.path_eval(n.right, quiet)
+            return None if right is None else os.path.normpath(os.path.join(left, right))
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            return os.path.normpath(os.path.join(base, n.value))
+        if quiet:
+            return None
+        self.err(n, 'expected a path: Path("file"), a Path constant, or path / "name"')
+
+    def is_path_expr(self, n):
+        return (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'Path') or (
+            isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and self.is_path_expr(n.left)) or (
+            isinstance(n, ast.Name) and n.id in self.paths)
+
+    def asset_kind_of(self, call):
+        """Kind of asset a load call produces, without loading it."""
+        fn = call.func.id
+        legacy = {'load_obj': 'mesh', 'load_font': 'stroke_font', 'load_texture': 'texture'}
+        if fn in legacy:
+            return legacy[fn]
+        if fn == 'synth':
+            return 'sound'
+        if fn == 'load' and call.args:
+            p = self.path_eval(call.args[0], True)
+            if p:
+                return EXT_KIND.get(os.path.splitext(p)[1].lower())
+        return None
+
+    # Loading
+    def bi_load(self, n):
+        if len(n.args) != 1:
+            self.err(n, 'load(Path("file.ext"), option=value, ...)')
+        path = self.path_eval(n.args[0])
+        opts = {}
+        for kw in n.keywords:
+            v = kw.value
+            if isinstance(v, (ast.List, ast.Tuple)):
+                vals = [self.const_eval(e) for e in v.elts]
+                if None in vals:
+                    self.err(n, f'load: {kw.arg}= must be constants')
+                opts[kw.arg] = vals
+            else:
+                c = self.const_eval(v)
+                if c is None:
+                    self.err(n, f'load: {kw.arg}= must be a constant')
+                opts[kw.arg] = c
+        return ('num', self.load_asset(path, opts, n))
+
+    def load_asset(self, path, opts, node):
+        ext = os.path.splitext(path)[1].lower()
+        kind = EXT_KIND.get(ext)
+        rel = os.path.relpath(path, os.path.dirname(self.entry))
+        if kind is None:
+            self.err(node, f'load: no loader for {ext!r} files ({", ".join(sorted(EXT_KIND))})')
+        bad = set(opts) - OPTIONS[kind]
+        if bad:
+            self.err(node, f'load: {kind} assets take no option(s) {", ".join(sorted(bad))}'
+                           f' (valid: {", ".join(sorted(OPTIONS[kind])) or "none"})')
+        if not os.path.exists(path):
+            self.err(node, f'load: cannot find {rel}')
+        key = (path, repr(sorted(opts.items())))
+        if key in self.asset_cache:
+            return self.asset_cache[key]
+        ptr = len(self.rom) + 1          # after the kind word
+        info = {'path': rel, 'kind': kind, 'ptr': ptr, 'costumes': 0, 'sounds': 0,
+                'bytes': os.path.getsize(path)}
+        try:
+            data = getattr(self, 'asset_' + kind)(path, opts, ptr, info)
+        except (PNGError, FontError, AudioError, ValueError, KeyError, IndexError) as e:
+            raise CompileError(f'{self.path}:{getattr(node, "lineno", "?")}: {rel}: {e}')
+        self.rom.append(ASSET_KINDS[kind])
+        self.rom.extend(data)
+        info['words'] = len(data) + 1
+        self.assets.append(info)
+        self.asset_cache[key] = ptr
+        return ptr
+
+    # Loaders: (path, options, future pointer, info) to data words
+    def asset_mesh(self, path, opts, ptr, info):
+        return parse_obj(path, int(opts.get('color', 0xCCCCCC)), opts.get('fit', 0))
+
+    def asset_stroke_font(self, path, opts, ptr, info):
+        return parse_jhf(path, ptr)
+
+    def asset_texture(self, path, opts, ptr, info):
+        with open(path, 'rb') as fh:
+            w, h, rows = png_decode(fh.read())
+        costumes, desc, slots = slice_texture(w, h, rows, bool(opts.get('split', 1)))
+        tag = f'T{len(self.assets)}'
+        for slot, k in slots:          # first costume of each mipmap level
+            self.costume_patches.append((ptr + slot, len(self.p.bitmaps) + k))
+        self.p.bitmaps += [(f'{tag} {c[0]}',) + tuple(c[1:]) for c in costumes]
+        info['costumes'] = len(costumes)
+        return desc
+
+    def asset_vector_font(self, path, opts, ptr, info):
+        """One SVG costume per printable character and color. All glyphs share one canvas,
+        with the rotation center on the baseline at the left edge."""
+        with open(path, 'rb') as fh:
+            tt = TrueType(fh.read())
+        colors = [int(c) for c in opts.get('colors', [0xFFFFFF])]
+        k = EM_PX / tt.units
+        asc, desc = tt.ascender * k, -tt.descender * k
+        cap = tt.cap_height
+        if not cap:
+            hc = tt.contours(tt.glyph_id('H'))
+            cap = max((p[1] for c in hc for p in c), default=tt.ascender * 0.7)
+        cap *= k
+        adv = [tt.advance(tt.glyph_id(chr(c))) * k for c in range(32, 127)]
+        pad = 4
+        W = int(max(adv) * 1.25 + 2 * pad + 0.999)
+        H = int(asc + desc + 2 * pad + 0.999)
+        ox, oy = pad + max(adv) * 0.125, pad + asc
+        paths = [svg_path(tt.contours(tt.glyph_id(ch)), k, ox, oy) for ch in GLYPHS]
+        tag = f'F{len(self.assets)}'
+        self.costume_patches.append((ptr, len(self.p.bitmaps)))      # desc[0] is the first costume
+        for ci, col in enumerate(colors):
+            for ch, d in zip(GLYPHS, paths):
+                svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
+                       f'viewBox="0 0 {W} {H}"><rect width="{W}" height="{H}" fill="#000" '
+                       f'fill-opacity="0"/><path d="{d}" fill="#{col & 0xFFFFFF:06x}"/></svg>')
+                self.p.bitmaps.append((f'{tag} {ci} {ch}', svg.encode(), W, H, ox, oy, 'svg'))
+        info['costumes'] = len(colors) * len(GLYPHS)
+        # [first costume, color count, em px, cap px, ascent, descent, canvas w, canvas h,
+        #  95 advances for chars 32 to 126, colors]
+        return ([0, len(colors), EM_PX, round(cap, 3), round(asc, 3), round(desc, 3), W, H]
+                + [round(a, 3) for a in adv] + colors)
+
+    def asset_sound(self, path, opts, ptr, info):
+        with open(path, 'rb') as fh:
+            data = fh.read()
+        fmt, rate, samples = probe(data, os.path.splitext(path)[1].lower())
+        return self.add_sound(os.path.splitext(os.path.basename(path))[0], data, fmt, rate, samples, info)
+
+    def bi_synth(self, n):
+        """synth(wave, start_hz, end_hz, seconds, volume): a sound made at compile time.
+        wave is "sine", "square", "saw", "triangle" or "noise"; the pitch slides from
+        start_hz to end_hz and the sound fades out."""
+        if len(n.args) != 5:
+            self.err(n, 'synth(wave, start_hz, end_hz, seconds, volume)')
+        args = self.const_args(n, 'synth')
+        key = ('synth', repr(args))
+        if key in self.asset_cache:
+            return ('num', self.asset_cache[key])
+        wave, f0, f1, seconds, volume = args
+        try:
+            data, rate, samples = synth_wav(wave, f0, f1, seconds, volume)
+        except ValueError as e:
+            self.err(n, f'synth: {e}')
+        ptr = len(self.rom) + 1
+        info = {'path': f'synth {wave} {f0}-{f1} Hz', 'kind': 'sound', 'ptr': ptr, 'costumes': 0,
+                'sounds': 0, 'bytes': len(data)}
+        words = self.add_sound(f'synth {len(self.p.sounds) + 1}', data, 'wav', rate, samples, info)
+        self.rom.append(ASSET_KINDS['sound'])
+        self.rom.extend(words)
+        info['words'] = len(words) + 1
+        self.assets.append(info)
+        self.asset_cache[key] = ptr
+        return ('num', ptr)
+
+    def add_sound(self, name, data, fmt, rate, samples, info):
+        """Add a sound to the project and return its data words [sound number, seconds]."""
+        names = {s['name'] for s in self.p.sounds}
+        base, i = name, 2
+        while name in names:
+            name = f'{base}{i}'
+            i += 1
+        self.p.sounds.append({'name': name, 'data': data, 'format': fmt, 'rate': rate,
+                              'samples': samples})
+        info['sounds'] = 1
+        return [len(self.p.sounds), round(samples / rate, 4)]
+
+    # Shorthand loaders
+    def _legacy_path(self, n, what):
+        if not n.args or not isinstance(n.args[0], ast.Constant) or not isinstance(n.args[0].value, str):
+            self.err(n, f'{what}("file", ...)')
+        return self.path_eval(n.args[0])
+
+    def bi_load_font(self, n):
+        """load_font("file.jhf") is load(Path("file.jhf"))."""
+        return ('num', self.load_asset(self._legacy_path(n, 'load_font'), {}, n))
+
+    def bi_load_texture(self, n):
+        """load_texture("file.png") is load(Path("file.png"))."""
+        return ('num', self.load_asset(self._legacy_path(n, 'load_texture'), {}, n))
+
+    def bi_load_obj(self, n):
+        """load_obj("file.obj", color, fit) is load(Path("file.obj"), color=color, fit=fit)."""
+        path = self._legacy_path(n, 'load_obj')
+        rest = [self.const_eval(a) for a in n.args[1:]]
+        if not 1 <= len(rest) <= 2 or None in rest:
+            self.err(n, 'load_obj("file.obj", color) or load_obj("file.obj", color, fit_radius)')
+        opts = {'color': rest[0]}
+        if len(rest) == 2:
+            opts['fit'] = rest[1]
+        return ('num', self.load_asset(path, opts, n))

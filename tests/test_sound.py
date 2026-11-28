@@ -1,0 +1,58 @@
+"""Sound channels, synth() and lib/sound.py (sound starts are recorded by vmrun)."""
+import unittest
+
+from harness import CompileError, compile_src, run_vm
+
+PROGRAM = '''
+from sound import *
+BLIP = synth("square", 880, 1320, 0.12, 0.5)
+BOOM = synth("noise", 600, 80, 0.5, 0.8)
+LOOP = synth("triangle", 220, 220, 0.5, 0.4)
+music_play(LOOP, 60)
+sfx(BLIP)
+sfx(BLIP)
+sfx_with(BOOM, 50, 10, -100)
+sound_fade(20, 0.1)
+t0 = clock()
+while clock() - t0 < 0.3:
+    sound_update()
+level = sound_master()
+loop_n = LOOP[0]
+blip_n = BLIP[0]
+boom_n = BOOM[0]
+'''
+
+
+class SoundTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.got, cls.proj = run_vm(PROGRAM, ms=10000)
+
+    def test_each_channel_keeps_its_settings(self):
+        n = {k: int(float(self.got['vars'][k])) for k in ('loop_n', 'blip_n', 'boom_n')}
+        plays = sorted(tuple(s) for s in self.got['sounds'])
+        music = plays.pop(0)
+        # the music starts with the latest settings of its frame: the fade may have begun
+        self.assertEqual(music[:2], ('Kizu sound 0', n['loop_n']))
+        self.assertTrue(12 <= music[2] <= 60, music)
+        self.assertEqual(plays, [('Kizu sound 1', n['blip_n'], 100, 0, 0),    # the second BLIP is
+                                 ('Kizu sound 2', n['boom_n'], 50, 10, -100)])  # within SFX_GAP
+
+    def test_fade_and_channel_sprites(self):
+        self.assertEqual(float(self.got['vars']['level']), 20)
+        names = [t['name'] for t in self.proj.project_json()[0]['targets']]
+        self.assertEqual(names[2:], [f'Kizu sound {k}' for k in range(4)])
+
+    def test_synth_errors(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for src, msg in (('S = synth("bell", 440, 440, 1, 1)\nplay_sound(S)', 'unknown wave'),
+                             ('S = synth("sine", 440, 440, 20, 1)\nplay_sound(S)', 'seconds'),
+                             ('play_sound_on(9, synth("sine", 440, 440, 1, 1), 100, 0, 0)', 'out of range')):
+                with self.assertRaises(CompileError) as e:
+                    compile_src(src, d)
+                self.assertIn(msg, str(e.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()
