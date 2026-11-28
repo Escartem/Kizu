@@ -139,6 +139,7 @@ pointer holds the asset kind, so libraries can check what they receive.
 | `.ttf` | `ASSET_VECTOR_FONT` | one SVG costume per character and color, plus metrics |
 | `.png` | `ASSET_TEXTURE` | row strip costumes, plus a descriptor |
 | `.png`, `pixels=1` | `ASSET_PIXELS` | `[w, h, shades, levels, first texel, width, height per level]`, texels in `_texels` |
+| `.ui` | `ASSET_UI` | `[count, mouse state, one UiEl record per element]`, texts in `_ui_text` |
 | `.obj`, `uv=1` | `ASSET_UV_MESH` | `[nv, nt, center, radius, x y z per vertex, a b c u0 t0 u1 t1 u2 t2 wrap per triangle]` |
 | `.wav`, `.mp3` | `ASSET_SOUND` | `[sound number, length in seconds]` |
 
@@ -363,6 +364,23 @@ bodies tunnel through each other.
   rim, should leave out their faces under the water: big faces close in depth can sort
   in the wrong order.
 
+## Menus and HUDs
+
+`.ui` files are read at compile time by `src/compiler/assets/ui.py`. Each element becomes a
+record of fixed size in the static data, in file order, so parents come before their
+children; its text goes in the `_ui_text` list. Column layouts are worked out there,
+since they only need the element heights. `ui_id` looks the ids up at compile time, so a
+typo is a compile error and the pointer is a constant.
+
+At run time `ui_layout` walks the records in order: each element is placed from its
+parent's center and size, which are already known, and is shown only if its parent is.
+Labels and toggles measure their text then. `ui_update` keeps the mouse button state of
+the last frame in the UI's second word, so each UI sees its own presses and releases.
+
+Rounded boxes are pen strokes as thick as the corners: one loop around the inner
+rectangle, which makes the rounded edge, then rows across the inside. Boxes without
+rounding use `fill_triangle`.
+
 ## Sound
 
 Scratch applies volume, pitch and pan to a whole sprite, and Kizu plays everything from
@@ -410,6 +428,12 @@ These behaviors were checked in the scratch-vm and scratch-render sources.
 * **List limit**: only `add to list` and `insert at` stop at 200,000 items. `replace item`
   and `item of` take any index, and an index out of range reads as an empty string or
   writes nothing. Heap banks rely on this.
+* **Sound blocks that wait**: `set volume to` and `set sound effect to` wait for the next
+  frame (they return a promise in scratch-vm). Run once per frame in the middle of drawing,
+  they make the screen show a half drawn frame: flicker in Scratch, an empty screen in
+  turbo mode. `set_volume`, `set_pitch` and `set_pan` therefore only run their block when
+  the value changes. Channel sprites run their own scripts, so their waits never hold up
+  the main one.
 * **Stop all** also removes speech bubbles, so `panic` shows its message in a variable
   monitor, which stays.
 * **Random**: `pick random` returns whole numbers unless an input contains a `.`. Kizu
@@ -504,6 +528,13 @@ What else to update when the project changes, so nothing gets out of date.
 
 **Release**
 * Bump `VERSION` in `src/compiler/version.py` and add an entry to `CHANGELOG.md`.
+
+**GUI**
+* `FIELDS` in `src/compiler/assets/ui.py` and the `UiEl` struct in `src/lib/gui/widgets.py`
+  must list the same fields in the same order.
+* A new element type needs an entry in `KINDS` and `DEFAULTS`, a `UI_*` constant, drawing
+  in `_ui_draw`, mouse handling in `ui_update` if it reacts, and its height in `height_of`
+  for column layouts.
 
 **Raster library**
 * A new per-pixel attribute needs a gradient pair in `_ra_tri`, a start value in `_ra_rows`,

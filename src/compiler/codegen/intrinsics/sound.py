@@ -61,20 +61,43 @@ class SoundIntrinsics:
         self.argv(n, 0)
         self.emit(self.p.mk('sound_stopallsounds'))
 
+    # Scratch's set volume and set effect blocks wait for the next frame, so the screen
+    # would show a half drawn frame. They only run when the value changes.
     def bi_set_volume(self, n):
         """Volume from 0 to 100, for all sounds."""
         (v,) = self.argv(n, 1)
-        self.emit(self.p.mk('sound_setvolumeto', {'VOLUME': self.J(v)}))
+        v = self.stable(v)
+        vol = ('blk', self.p.mk('sound_volume'))
+        if v[0] == 'num':
+            keep = self.cmp('eq', vol, ('num', min(max(v[1], 0), 100)))
+            self.emit(self.if_else(self.not_(keep), [self.p.mk('sound_setvolumeto', {'VOLUME': self.J(v)})], []))
+            return
+        same = self.cmp('eq', vol, v)
+        clamped = self.bb('operator_or', {
+            'OPERAND1': [2, self.bb('operator_and', {'OPERAND1': [2, self.cmp('gt', v, ('num', 100))],
+                                                     'OPERAND2': [2, self.cmp('eq', ('blk', self.p.mk('sound_volume')), ('num', 100))]})],
+            'OPERAND2': [2, self.bb('operator_and', {'OPERAND1': [2, self.cmp('lt', v, ('num', 0))],
+                                                     'OPERAND2': [2, self.cmp('eq', ('blk', self.p.mk('sound_volume')), ('num', 0))]})]})
+        keep = self.bb('operator_or', {'OPERAND1': [2, same], 'OPERAND2': [2, clamped]})
+        self.emit(self.if_else(self.not_(keep), [self.p.mk('sound_setvolumeto', {'VOLUME': self.J(v)})], []))
 
     def bi_set_pitch(self, n):
         """Pitch effect: 0 is normal, 10 per semitone, from -360 to 360."""
         (v,) = self.argv(n, 1)
-        self.emit(self.p.mk('sound_seteffectto', {'VALUE': self.J(v)}, {'EFFECT': ['PITCH', None]}))
+        self.set_effect('PITCH', '_spitch', v)
 
     def bi_set_pan(self, n):
         """Pan from -100 (left) to 100 (right)."""
         (v,) = self.argv(n, 1)
-        self.emit(self.p.mk('sound_seteffectto', {'VALUE': self.J(v)}, {'EFFECT': ['PAN', None]}))
+        self.set_effect('PAN', '_span', v)
+
+    def set_effect(self, effect, last, v):
+        """Set a sound effect when it differs from the last value set. Scratch resets effects
+        at the green flag, and so does the prologue for these variables."""
+        v = self.stable(v)
+        body = [self.p.mk('sound_seteffectto', {'VALUE': self.J(v)}, {'EFFECT': [effect, None]}),
+                self.set_var(last, v)]
+        self.emit(self.if_else(self.not_(self.cmp('eq', ('var', last), v)), body, []))
 
     def bi_sound_length(self, n):
         """Duration of a loaded sound, in seconds."""

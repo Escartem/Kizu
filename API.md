@@ -18,7 +18,7 @@ functions need an import, such as `from r3d import *`.
   [Memory](#memory), [Time](#time), [Pen and sprite](#pen-and-sprite), [Input](#input),
   [Sound](#sound), [Assets](#assets), [Project](#project)
 * Libraries: [gfx](#gfx), [input](#input-library), [text](#text-library), [sound](#sound-library),
-  [r3d](#r3d), [raster](#raster), [rt](#rt), [phys](#phys), [fx](#fx), [sys](#sys)
+  [gui](#gui), [r3d](#r3d), [raster](#raster), [rt](#rt), [phys](#phys), [fx](#fx), [sys](#sys)
 
 ## Built-ins
 
@@ -198,7 +198,8 @@ builds effects, music and fades on top of these.
 
 `set_volume`, `set_pitch` and `set_pan` change every sound started with `play_sound`,
 including the ones already playing, because Scratch applies them to the whole sprite.
-Channels each have their own.
+Channels each have their own. They only do something when the value changes, so they are
+safe to call every frame: the Scratch blocks behind them wait a frame.
 
 ```python
 LASER = synth("square", 1200, 300, 0.25, 0.5)
@@ -229,6 +230,7 @@ play_sound_on(2, COIN, 70, 5, 60)           # half a semitone up, on the right
 | `.png` | `ASSET_TEXTURE` | `split`: 0 skips the extra costumes used for close views, for a smaller project |
 | `.png` with `pixels=1` | `ASSET_PIXELS` | for `raster`: `shades`: copies for lighting, 16 is smooth; `mips`: 0 for no mipmaps |
 | `.wav`, `.mp3` | `ASSET_SOUND` | |
+| `.ui` | `ASSET_UI` | see [gui](#gui) |
 
 An asset assigned to an ALL_CAPS name is only included if the name is used.
 `TEXTURES`, `VECTOR_FONTS` and `SOUNDS` hold how many of each the program uses.
@@ -311,6 +313,71 @@ draw_text_centered("GAME OVER", 0, 0, 40, 0xFFC040)
 ```
 
 Characters outside printable ASCII are drawn as spaces.
+
+## gui
+
+Menus and HUDs described in `.ui` files and built at run time: panels, labels, buttons,
+bars, sliders and toggles, drawn with the pen and driven by the mouse.
+
+```
+# menu.ui: one element per line, children indented under their panel
+theme button w=200 h=34 radius=8 color=#2B3245 hover=#3B4562 press=#1E2433
+
+panel main w=260 layout=column gap=10 padding=18
+  label title text="POP" size=28 color=#FFC94A
+  button play text="Play"
+  slider volume w=220 min=0 max=100 value=80
+  toggle show_fps text="Show fps" value=yes
+```
+
+```python
+from gui import *
+
+MENU = load(Path("menu.ui"))
+play = ui_id(MENU, "play")              # checked at compile time
+while True:
+    busy = ui_update(MENU)              # 1 when the mouse is over the UI
+    if ui_clicked(play):
+        start_game()
+    set_volume(ui_value(ui_id(MENU, "volume")))
+    ui_draw(MENU)
+```
+
+**File format**: each line is a type, an optional id, then `key=value` pairs. Text with
+spaces goes in quotes. Lines starting with `#` are comments. `theme <type> key=value`
+sets the defaults of the elements after it.
+
+| Type | What it is | Keys besides the common ones |
+|---|---|---|
+| `panel` | a box that holds the elements indented under it | `radius`, `border`, `border_color`, `layout=column`, `gap`, `padding` |
+| `label` | text | `text`, `size` |
+| `button` | clickable box with text | `text`, `size`, `hover`, `press`, `text_color`, `radius` |
+| `bar` | progress or health bar | `value`, `min`, `max`, `back`, `radius` |
+| `slider` | draggable value | `value`, `min`, `max`, `back`, `knob`, `radius` |
+| `toggle` | checkbox with text | `text`, `value`, `size`, `back`, `text_color` |
+
+Common keys: `anchor` (`center`, `top`, `bottom`, `left`, `right`, `top_left`, `top_right`,
+`bottom_left`, `bottom_right`) picks the point of the parent, or of the stage, and the
+same point of the element, which are put together; `x` and `y` move it from there.
+`w`, `h`, `color` (`#RRGGBB` or `0xRRGGBB`) and `visible` (`yes` or `no`). With
+`layout=column`, children are stacked from the top of the panel, and the panel takes the
+height of its content unless `h` is set.
+
+| Function | Description |
+|---|---|
+| `ui_id(ui, "id")` | element pointer for an id, checked at compile time |
+| `ui_update(ui)` | handle the mouse for this frame; returns 1 when the mouse is over a shown element other than a label |
+| `ui_draw(ui)` | draw the shown elements |
+| `ui_clicked(e)` | 1 when a button or toggle was clicked during the last `ui_update` |
+| `ui_hovered(e)`, `ui_changed(e)` | mouse over it; a slider or toggle value changed |
+| `ui_value(e)`, `ui_set_value(e, v)` | value of a bar, slider or toggle |
+| `ui_text(e)`, `ui_set_text(e, s)` | text of a label, button or toggle |
+| `ui_show(e, on)`, `ui_visible(e)` | show or hide an element and what it holds |
+| `ui_set_color(e, c)`, `ui_move(e, x, y)` | change the color or the offset |
+| `ui_count(ui)`, `ui_element(ui, i)` | elements in file order |
+| `ui_box(cx, cy, w, h, r, color)` | the rounded box the elements are drawn with |
+
+Several UIs can be updated and drawn in the same frame, such as a HUD under a pause menu.
 
 ## sound library
 

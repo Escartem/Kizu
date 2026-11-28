@@ -3,6 +3,15 @@
 Versions follow `MAJOR.MINOR.PATCH`. The number lives in `src/compiler/version.py` and is
 written into every compiled project.
 
+## 0.4.0
+
+* `gui` library: menus and HUDs from `.ui` layout files, with panels, labels, buttons,
+  bars, sliders and toggles, anchors, column layouts and themes.
+* `ui_id(UI, "id")` resolves element ids at compile time.
+* `examples/gui_demo.py`, a bubble popping game with a menu, options and a HUD.
+* `set_volume`, `set_pitch` and `set_pan` only run when the value changes. The Scratch
+  blocks wait a frame, which made frames that set them flicker, or stay blank in turbo mode.
+
 ## 0.3.0
 
 * `raster` library: a pixel rasterizer with perspective-correct textures, a depth buffer,

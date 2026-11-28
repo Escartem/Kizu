@@ -14,7 +14,8 @@ BIN = {'operator_add': '+', 'operator_subtract': '-', 'operator_multiply': '*',
 SIMPLE = {'sensing_timer': 'timer()', 'sensing_dayssince2000': 'days_since_2000()',
           'motion_xposition': 'x_position()', 'motion_yposition': 'y_position()',
           'sensing_mousex': 'mouse_x()', 'sensing_mousey': 'mouse_y()',
-          'sensing_mousedown': 'mouse_down()', 'sensing_answer': 'answer()'}
+          'sensing_mousedown': 'mouse_down()', 'sensing_answer': 'answer()',
+          'sound_volume': 'volume()'}
 STMT0 = {'pen_penDown': 'pen_down()', 'pen_penUp': 'pen_up()', 'pen_clear': 'pen_clear()',
          'pen_stamp': 'stamp()', 'sound_stopallsounds': 'stop_sounds()',
          'control_forever': None}

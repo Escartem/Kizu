@@ -71,6 +71,7 @@ player instead (the TurboWarp player page, or a packaged project).
 * **Textures** from `.png` files
 * **Sound** from `.wav` and `.mp3` files or made with `synth`, on separate channels, with looping music, fades and positional effects
 * **Input**: keyboard and mouse, with pressed and released events
+* **Menus and HUDs** from simple `.ui` layout files: buttons, sliders, toggles, bars and labels
 * **Memory**: structs, pointers, arrays and dictionaries, with more than 200,000 words using heap banks
 * **TurboWarp support**: custom stage size, 60 fps, high quality pen, fencing off
 
@@ -129,6 +130,7 @@ compiler and the renderers work.
 | `fx` | particles (fire, smoke, sparks, drops, dust) and a water surface, drawn with `r3d` |
 | `text` | text with stroke or TrueType fonts |
 | `input` | keyboard and mouse with pressed and released events |
+| `gui` | menus and HUDs from `.ui` files: panels, labels, buttons, bars, sliders, toggles |
 | `sound` | effects and music on separate channels, master volume, fades, positional sound |
 | `sys` | read-only system values: heap usage, static data size, free lists, stack depth |
 

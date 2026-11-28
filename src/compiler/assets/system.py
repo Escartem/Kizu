@@ -13,15 +13,17 @@ from compiler.assets.mesh import parse_obj, parse_uv_obj
 from compiler.assets.png import PNGError, decode as png_decode
 from compiler.assets.texture import slice_texture
 from compiler.assets.ttf import FontError, TrueType, svg_path
+from compiler.assets.ui import FIELDS as UI_FIELDS, UIError, parse_ui
 from compiler.model import CompileError
 
 
 ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5,
-               'pixels': 6, 'uv_mesh': 7}
+               'pixels': 6, 'uv_mesh': 7, 'ui': 8}
 EXT_KIND = {'.obj': 'mesh', '.jhf': 'stroke_font', '.ttf': 'vector_font', '.png': 'texture',
-            '.wav': 'sound', '.mp3': 'sound'}
+            '.wav': 'sound', '.mp3': 'sound', '.ui': 'ui'}
 OPTIONS = {'mesh': {'color', 'fit'}, 'stroke_font': set(), 'vector_font': {'colors'},
-           'texture': {'split'}, 'sound': set(), 'pixels': {'shades', 'mips'}, 'uv_mesh': {'fit', 'zup', 'scale'}}
+           'texture': {'split'}, 'sound': set(), 'pixels': {'shades', 'mips'}, 'uv_mesh': {'fit', 'zup', 'scale'},
+           'ui': set()}
 VARIANTS = {('texture', 'pixels'): 'pixels', ('mesh', 'uv'): 'uv_mesh'}   # load(..., pixels=1) and so on
 
 
@@ -144,7 +146,7 @@ class AssetMixin:
                 'bytes': os.path.getsize(path)}
         try:
             data = getattr(self, 'asset_' + kind)(path, opts, ptr, info)
-        except (PNGError, FontError, AudioError, ValueError, KeyError, IndexError) as e:
+        except (PNGError, FontError, AudioError, UIError, ValueError, KeyError, IndexError) as e:
             raise CompileError(f'{self.path}:{getattr(node, "lineno", "?")}: {rel}: {e}')
         self.rom.append(ASSET_KINDS[kind])
         self.rom.extend(data)
@@ -186,6 +188,39 @@ class AssetMixin:
                         texels.append(r * 65536 + g * 256 + b)
         info['texels'] = len(texels) - first
         return desc
+
+    def asset_ui(self, path, opts, ptr, info):
+        """[count, mouse state, then one record of UI_FIELDS words per element]. Texts go
+        in the _ui_text list, and ids are kept for ui_id()."""
+        records, texts, ids = parse_ui(path)
+        size = len(UI_FIELDS)
+        lines = self.p.list_init.setdefault('_ui_text', [])
+        self.p.lst('_ui_text')
+        base = len(lines)
+        lines.extend(texts)
+        first = ptr + 2
+        out = [len(records), 0]
+        for r in records:
+            r = list(r)
+            r[UI_FIELDS.index('text')] += base
+            k = UI_FIELDS.index('parent')
+            r[k] = 0 if r[k] < 0 else first + r[k] * size
+            out.extend(r)
+        self.ui_ids[ptr] = {name: first + i * size for name, i in ids.items()}
+        return out
+
+    def bi_ui_id(self, n):
+        """ui_id(UI, "name"): pointer to the element with that id, resolved at compile time."""
+        if len(n.args) != 2 or not (isinstance(n.args[1], ast.Constant) and isinstance(n.args[1].value, str)):
+            self.err(n, 'ui_id(UI, "element id")')
+        ui = self.expr(n.args[0])
+        if ui[0] != 'num' or int(ui[1]) not in self.ui_ids:
+            self.err(n, 'ui_id: the first argument must be a loaded .ui file')
+        ids = self.ui_ids[int(ui[1])]
+        name = n.args[1].value
+        if name not in ids:
+            self.err(n, f'ui_id: no element {name!r} (ids: {", ".join(sorted(ids)) or "none"})')
+        return ('num', ids[name])
 
     def asset_stroke_font(self, path, opts, ptr, info):
         return parse_jhf(path, ptr)

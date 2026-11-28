@@ -1,0 +1,10 @@
+# In-game HUD: a top strip with health, time and score, a menu button and the game over panel.
+panel top anchor=top w=480 h=34 color=#0B0D12 radius=0
+  bar health anchor=left x=12 w=140 h=10 color=#E5484D back=#3A1D22
+  label fps anchor=center size=9 color=#8FA3BF
+  label score anchor=right x=-12 text="Score 0" size=12
+button menu anchor=bottom_right x=-10 y=10 w=80 h=26 text="Menu" size=10 radius=6
+panel over w=260 layout=column gap=10 padding=18 color=#141821 radius=12 visible=no
+  label text="Game over" size=20 color=#E5484D
+  label final text="Score 0" size=12
+  button restart text="Play again" w=200 h=34 size=13 radius=8

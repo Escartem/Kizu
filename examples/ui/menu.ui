@@ -1,0 +1,19 @@
+# Main menu and options, centered on the stage. Only one of the two panels shows at a time.
+theme button w=200 h=34 size=13 radius=8 color=#2B3245 hover=#3B4562 press=#1E2433
+theme panel color=#141821 radius=12 border=2 border_color=#2E3548
+
+panel main w=260 layout=column gap=10 padding=18
+  label title text="POP" size=28 color=#FFC94A
+  label text="click the bubbles before time runs out" size=8 color=#8FA3BF
+  button play text="Play"
+  button options text="Options"
+
+panel settings w=300 layout=column gap=12 padding=18 visible=no
+  label text="Options" size=18 color=#FFC94A
+  label volume_label text="Volume" size=10 color=#C8D0E0
+  slider volume w=220 min=0 max=100 value=80
+  label speed_label text="Speed" size=10 color=#C8D0E0
+  slider speed w=220 min=0.5 max=2 value=1
+  toggle show_fps text="Show fps" value=yes
+  toggle trails text="Trails" value=no
+  button back text="Back"

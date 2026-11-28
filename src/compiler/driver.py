@@ -34,7 +34,7 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         if heap_banks < 1:
             raise CompileError(f'heap banks must be at least 1, got {heap_banks}')
         self.banks = heap_banks
-        self.arrays = {'_free', '_texels'}   # Scratch lists, 0-indexed in the source
+        self.arrays = {'_free', '_texels', '_ui_text'}   # Scratch lists, 0-indexed in the source
         if heap_banks == 1:
             self.arrays.add('mem')
         self.dicts = set()
@@ -52,6 +52,7 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         self.paths = {'LIB': LIB_DIR}   # path constants, LIB is the bundled lib folder
         self.assets = []        # loaded assets, for --debug assets
         self.asset_cache = {}   # (path, options): pointer
+        self.ui_ids = {}        # .ui pointer: {element id: element pointer}
         self.costume_patches = []   # (rom index, bitmap index), resolved to costume numbers at the end
         self.node_here = None
         self.path = entry
@@ -75,6 +76,9 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         self.buf = []
         for g in self.gvars:
             self.emit(self.set_var(g, ('num', 0)))
+        for g in ('_spitch', '_span'):          # sound effects, which Scratch resets too
+            if g in self.p.vars:
+                self.emit(self.set_var(g, ('num', 0)))
         if any(self.bank(b) in self.p.lists for b in range(self.banks)):
             if len(self.rom) > self.banks * LIST_LIMIT:
                 raise CompileError(f'static data needs {len(self.rom)} words, more than the heap holds '

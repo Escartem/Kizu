@@ -54,5 +54,34 @@ class SoundTest(unittest.TestCase):
                 self.assertIn(msg, str(e.exception))
 
 
+    def test_effects_only_when_changed(self):
+        # set volume and set effect wait for the next frame in Scratch, which shows a half
+        # drawn frame, so they must sit behind a check and only run when the value changes
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            _, proj = compile_src('''
+            k = 0
+            v = 40
+            while k < 3:
+                set_volume(v)
+                set_volume(70)
+                set_pitch(v)
+                set_pan(10)
+                k += 1
+            ''', d)
+        blocks = proj.blocks
+        for b in blocks.values():
+            if b['opcode'] in ('sound_setvolumeto', 'sound_seteffectto'):
+                self.assertEqual(blocks[b['parent']]['opcode'], 'control_if')
+        got, _ = run_vm('''
+        k = 0
+        while k < 3:
+            set_volume(30)
+            set_pitch(20)
+            k += 1
+        ''')
+        self.assertTrue(got['finished'])
+
+
 if __name__ == '__main__':
     unittest.main()
