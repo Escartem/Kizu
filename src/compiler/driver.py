@@ -62,7 +62,9 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
             self.consts['ASSET_' + kind.upper()] = code
         self.consts['STAGE_W'] = 480
         self.consts['STAGE_H'] = 360
+        self.consts['TW_HQ'] = 0
         self.consts['SOUND_CHANNELS'] = 4
+        self.consts['SOUND_LOOPS'] = 1
         self.consts['LIST_LIMIT'] = LIST_LIMIT
         self.consts['HEAP_BANKS'] = heap_banks
         self.consts['HEAP_LIMIT'] = heap_banks * LIST_LIMIT

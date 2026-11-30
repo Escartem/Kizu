@@ -63,9 +63,9 @@ player instead (the TurboWarp player page, or a packaged project).
 ## Features
 
 * **3D rendering**: meshes, a camera, lighting, sky and fog, textured faces, Wavefront `.obj` models
-* **Pixel rendering**: perspective-correct textures with a depth buffer, mipmaps, smooth point lights, baked lighting from Blender
+* **Pixel rendering**: perspective-correct textures with a depth buffer, mipmaps, smooth point lights, and whole worlds from Blender with baked lightmaps
 * **Ray tracing**: a sharp, noise-free mode and a path tracer for the same scene, with glass, mirrors and picking of objects under the mouse
-* **Physics**: falling, bouncing and stacking spheres and boxes, a first person player that collides, floating in water
+* **Physics**: falling, bouncing, tumbling and stacking spheres and boxes, terrain, a first person player that collides, floating in water
 * **Effects**: fire, smoke, sparks, dust and water drops as particles, and a rippling water surface
 * **Text** with stroke fonts (`.jhf`) or TrueType fonts (`.ttf`)
 * **Textures** from `.png` files
@@ -124,9 +124,9 @@ compiler and the renderers work.
 |---|---|
 | `gfx` | 2D drawing: lines, filled triangles, background, stage size, frame pacing |
 | `r3d` | 3D renderer: meshes, camera, lights, sky, fog, textures |
-| `raster` | pixel rasterizer: sharp perspective textures, depth buffer, point lights, baked lighting |
+| `raster` | pixel rasterizer: sharp perspective textures, depth buffer, point lights, baked lighting, a sky with sun and clouds, particle dots |
 | `rt` | ray casting, picking, sharp ray tracing and path tracing on top of `r3d` |
-| `phys` | rigid body physics: spheres and boxes, collisions, a player body, water, raycasts |
+| `phys` | rigid body physics: spheres and boxes that tip over and roll, terrain, a player body, water, raycasts |
 | `fx` | particles (fire, smoke, sparks, drops, dust) and a water surface, drawn with `r3d` |
 | `text` | text with stroke or TrueType fonts |
 | `input` | keyboard and mouse with pressed and released events |

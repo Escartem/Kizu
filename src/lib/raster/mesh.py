@@ -111,17 +111,17 @@ def raster_box(hx, hy, hz, tile):
     """Box with half sizes hx, hy, hz. The texture repeats tile times per unit, or covers
     each face once when tile is 0."""
     m = raster_mesh_new(24, 12)
-    _ra_face(m, 0, -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz, hx * 2, hy * 2, tile)
-    _ra_face(m, 1, hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz, hx * 2, hy * 2, tile)
-    _ra_face(m, 2, hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz, hz * 2, hy * 2, tile)
-    _ra_face(m, 3, -hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz, hz * 2, hy * 2, tile)
-    _ra_face(m, 4, -hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz, hx * 2, hz * 2, tile)
-    _ra_face(m, 5, -hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz, hx * 2, hz * 2, tile)
+    _ra_box_face(m, 0, -hx, -hy, hz, hx, -hy, hz, hx, hy, hz, -hx, hy, hz, hx * 2, hy * 2, tile)
+    _ra_box_face(m, 1, hx, -hy, -hz, -hx, -hy, -hz, -hx, hy, -hz, hx, hy, -hz, hx * 2, hy * 2, tile)
+    _ra_box_face(m, 2, hx, -hy, hz, hx, -hy, -hz, hx, hy, -hz, hx, hy, hz, hz * 2, hy * 2, tile)
+    _ra_box_face(m, 3, -hx, -hy, -hz, -hx, -hy, hz, -hx, hy, hz, -hx, hy, -hz, hz * 2, hy * 2, tile)
+    _ra_box_face(m, 4, -hx, hy, hz, hx, hy, hz, hx, hy, -hz, -hx, hy, -hz, hx * 2, hz * 2, tile)
+    _ra_box_face(m, 5, -hx, -hy, -hz, hx, -hy, -hz, hx, -hy, hz, -hx, -hy, hz, hx * 2, hz * 2, tile)
     raster_bounds(m)
     return m
 
 
-def _ra_face(m, f, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, w, h, tile):
+def _ra_box_face(m, f, ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, w, h, tile):
     v = f * 4
     raster_vertex(m, v, ax, ay, az)
     raster_vertex(m, v + 1, bx, by, bz)

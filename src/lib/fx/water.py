@@ -22,15 +22,8 @@ def water_init(x0, z0, size, n, level, color) -> Mesh:
     """A square of water from (x0, z0), size units wide, with n cells per side, in color
     when seen from above. Returns its mesh: draw it with draw_mesh and an identity matrix
     after water_update, which also shades it for the current camera."""
-    global _wt_on, _wt_n, _wt_x0, _wt_z0, _wt_cell, _wt_level, _wt_h, _wt_v, _wt_mesh, _wt_color
-    _wt_on = 1
-    _wt_n = n
-    _wt_x0 = x0
-    _wt_z0 = z0
-    _wt_cell = size / n
-    _wt_level = level
-    _wt_h = alloc((n + 1) * (n + 1))
-    _wt_v = alloc((n + 1) * (n + 1))
+    global _wt_mesh, _wt_color
+    water_sim(x0, z0, size, n, level)
     _wt_color = color
     m = mesh_grid(n, size / 2, color, color)
     for i in range((n + 1) * (n + 1)):
@@ -40,6 +33,20 @@ def water_init(x0, z0, size, n, level, color) -> Mesh:
         v.z += z0 + size / 2
     _wt_mesh = m
     return m
+
+
+def water_sim(x0, z0, size, n, level):
+    """Only the wave simulation, for drawing the surface with another renderer: read it
+    with water_height after each water_update."""
+    global _wt_on, _wt_n, _wt_x0, _wt_z0, _wt_cell, _wt_level, _wt_h, _wt_v
+    _wt_on = 1
+    _wt_n = n
+    _wt_x0 = x0
+    _wt_z0 = z0
+    _wt_cell = size / n
+    _wt_level = level
+    _wt_h = alloc((n + 1) * (n + 1))
+    _wt_v = alloc((n + 1) * (n + 1))
 
 
 def water_drop(x, z, strength):
@@ -74,10 +81,11 @@ def water_update(dt):
         while _wt_acc >= 1 / WATER_HZ:
             _wt_acc -= 1 / WATER_HZ
             _wt_step()
-        pos = _wt_mesh.pos
-        for i in range((_wt_n + 1) * (_wt_n + 1)):
-            pos[i].y = _wt_level + _wt_h[i]
-        _wt_shade()
+        if _wt_mesh:
+            pos = _wt_mesh.pos
+            for i in range((_wt_n + 1) * (_wt_n + 1)):
+                pos[i].y = _wt_level + _wt_h[i]
+            _wt_shade()
 
 
 def _wt_shade():

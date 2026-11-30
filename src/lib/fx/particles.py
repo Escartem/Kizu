@@ -17,6 +17,7 @@ class Particle:
     age: float
     life: float             # 0 for a free slot
     kind: int
+    size: float             # scale of the particle and its speed
 
 
 class Emitter:
@@ -28,6 +29,7 @@ class Emitter:
     radius: float           # spawn area
     acc: float              # particles owed since the last update
     on: int
+    size: float             # scale of its particles, 1 by default
 
 
 _fx_parts: list[Particle] = None
@@ -40,6 +42,13 @@ _fx_maxem = 0
 _fx_floor = 0               # particles stop at this height
 _fx_wind_x = 0.3
 _fx_wind_z = 0
+_fx_size = 1                # scale of the particles being spawned
+fx_px = 0                   # the particle fx_particle looked at: where, how big, its color
+fx_py = 0                   # and opacity
+fx_pz = 0
+fx_psize = 0
+fx_pcolor = 0
+fx_palpha = 0
 
 
 def fx_init(max_particles, max_emitters):
@@ -67,11 +76,16 @@ def fx_floor(y):
 def fx_emitter(kind, x, y, z, rate, radius) -> Emitter:
     """Add an emitter of FIRE, SMOKE, SPARK, DROP (a fountain) or DUST particles."""
     global _fx_nem
-    e = Emitter(kind, x, y, z, rate, radius, 0, 1)
+    e = Emitter(kind, x, y, z, rate, radius, 0, 1, 1)
     if _fx_nem < _fx_maxem:
         _fx_emitters[_fx_nem] = e
         _fx_nem += 1
     return e
+
+
+def fx_emitter_size(e: Emitter, size):
+    """Scale an emitter's particles and their speed: 0.3 makes a torch of a campfire."""
+    e.size = size
 
 
 def fx_spawn(kind, x, y, z, vx, vy, vz):
@@ -87,6 +101,7 @@ def fx_spawn(kind, x, y, z, vx, vy, vz):
     p.vz = vz
     p.age = 0
     p.kind = kind
+    p.size = _fx_size
     if kind == FIRE:
         p.life = 0.5 + rnd() * 0.5
     elif kind == SMOKE:
@@ -109,19 +124,23 @@ def fx_burst(kind, x, y, z, count, speed):
 
 
 def _fx_emit(e: Emitter):
+    global _fx_size
     k = e.kind
     a = random(0, 360.0)
     r = e.radius * sqrt(rnd())
     x = e.x + cos(a) * r
     z = e.z + sin(a) * r
+    s = e.size
+    _fx_size = s
     if k == FIRE:
-        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 0.3, 0.6 + rnd() * 0.6, (rnd() - 0.5) * 0.3)
+        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 0.3 * s, (0.6 + rnd() * 0.6) * s, (rnd() - 0.5) * 0.3 * s)
     elif k == SMOKE:
-        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 0.2, 0.5 + rnd() * 0.3, (rnd() - 0.5) * 0.2)
+        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 0.2 * s, (0.5 + rnd() * 0.3) * s, (rnd() - 0.5) * 0.2 * s)
     elif k == DROP:
-        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 1.2, 4 + rnd() * 1.2, (rnd() - 0.5) * 1.2)
+        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 1.2 * s, (4 + rnd() * 1.2) * s, (rnd() - 0.5) * 1.2 * s)
     else:
-        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 2, 1 + rnd() * 2, (rnd() - 0.5) * 2)
+        fx_spawn(k, x, e.y, z, (rnd() - 0.5) * 2 * s, (1 + rnd() * 2) * s, (rnd() - 0.5) * 2 * s)
+    _fx_size = 1
 
 
 def fx_update(dt):
@@ -146,11 +165,11 @@ def fx_update(dt):
                 n += 1
                 k = p.kind
                 if k == FIRE:
-                    p.vy += 2.5 * dt                    # hot air rises faster
+                    p.vy += 2.5 * dt * p.size           # hot air rises faster
                     p.vx += (_fx_wind_x - p.vx) * dt
                     p.vz += (_fx_wind_z - p.vz) * dt
                 elif k == SMOKE:
-                    p.vy += (0.6 - p.vy) * dt
+                    p.vy += (0.6 * p.size - p.vy) * dt
                     p.vx += (_fx_wind_x - p.vx) * 0.5 * dt
                     p.vz += (_fx_wind_z - p.vz) * 0.5 * dt
                 elif k == DUST:
@@ -184,23 +203,52 @@ def fx_count():
 def fx_draw():
     """Queue every particle, between begin_frame and end_frame."""
     for i in range(_fx_max):
-        p = _fx_parts[i]
-        if p.life > 0:
-            t = p.age / p.life
-            k = p.kind
-            if k == FIRE:
-                c = 0xFFF0B0
-                if t > 0.15:
-                    c = _mix(0xFFF0B0, 0xFF9A2A, min((t - 0.15) / 0.3, 1))
-                if t > 0.45:
-                    c = _mix(0xFF9A2A, 0xC0301A, min((t - 0.45) / 0.4, 1))
-                draw_particle(p.x, p.y, p.z, 0.42 * (1 - t * 0.75), c, 0.9 * (1 - t))
-            elif k == SMOKE:
-                draw_particle(p.x, p.y, p.z, 0.3 + t * 1.3, _mix(0x5A5A5A, 0xA8A8A8, t),
-                              0.42 * (1 - t) * min(t * 6, 1))
-            elif k == SPARK:
-                draw_particle(p.x, p.y, p.z, 0.06, _mix(0xFFF4A0, 0xFF7020, t), 1 - t * t)
-            elif k == DROP:
-                draw_particle(p.x, p.y, p.z, 0.09, 0xD8EEFF, 0.8)
-            else:
-                draw_particle(p.x, p.y, p.z, 0.15 + t * 0.5, 0xB8AC94, 0.55 * (1 - t))
+        if fx_particle(i):
+            draw_particle(fx_px, fx_py, fx_pz, fx_psize, fx_pcolor, fx_palpha)
+
+
+def fx_capacity():
+    """Size of the particle pool, for going over it with fx_particle."""
+    return _fx_max
+
+
+def fx_particle(i):
+    """Whether particle i is alive. If so, sets fx_px, fx_py, fx_pz (where it is),
+    fx_psize (its diameter), fx_pcolor and fx_palpha (from 0 to 1), for drawing it with
+    another renderer."""
+    global fx_px, fx_py, fx_pz, fx_psize, fx_pcolor, fx_palpha
+    p = _fx_parts[i]
+    if p.life <= 0:
+        return 0
+    t = p.age / p.life
+    k = p.kind
+    s = p.size
+    fx_px = p.x
+    fx_py = p.y
+    fx_pz = p.z
+    if k == FIRE:
+        c = 0xFFF0B0
+        if t > 0.15:
+            c = _mix(0xFFF0B0, 0xFF9A2A, min((t - 0.15) / 0.3, 1))
+        if t > 0.45:
+            c = _mix(0xFF9A2A, 0xC0301A, min((t - 0.45) / 0.4, 1))
+        fx_psize = 0.42 * (1 - t * 0.75) * s
+        fx_pcolor = c
+        fx_palpha = 0.9 * (1 - t)
+    elif k == SMOKE:
+        fx_psize = (0.3 + t * 1.3) * s
+        fx_pcolor = _mix(0x5A5A5A, 0xA8A8A8, t)
+        fx_palpha = 0.42 * (1 - t) * min(t * 6, 1)
+    elif k == SPARK:
+        fx_psize = 0.06 * s
+        fx_pcolor = _mix(0xFFF4A0, 0xFF7020, t)
+        fx_palpha = 1 - t * t
+    elif k == DROP:
+        fx_psize = 0.09 * s
+        fx_pcolor = 0xD8EEFF
+        fx_palpha = 0.8
+    else:
+        fx_psize = (0.15 + t * 0.5) * s
+        fx_pcolor = 0xB8AC94
+        fx_palpha = 0.55 * (1 - t)
+    return 1

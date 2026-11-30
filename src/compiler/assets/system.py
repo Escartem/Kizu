@@ -14,16 +14,18 @@ from compiler.assets.png import PNGError, decode as png_decode
 from compiler.assets.texture import slice_texture
 from compiler.assets.ttf import FontError, TrueType, svg_path
 from compiler.assets.ui import FIELDS as UI_FIELDS, UIError, parse_ui
+from compiler.assets.world import LIGHT_SCALE, build_world, nearest_level, read_world, world_levels
 from compiler.model import CompileError
 
 
 ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5,
-               'pixels': 6, 'uv_mesh': 7, 'ui': 8}
+               'pixels': 6, 'uv_mesh': 7, 'ui': 8, 'world': 9, 'lightmap': 10}
 EXT_KIND = {'.obj': 'mesh', '.jhf': 'stroke_font', '.ttf': 'vector_font', '.png': 'texture',
-            '.wav': 'sound', '.mp3': 'sound', '.ui': 'ui'}
+            '.wav': 'sound', '.mp3': 'sound', '.ui': 'ui',
+            '.world': 'world'}
 OPTIONS = {'mesh': {'color', 'fit'}, 'stroke_font': set(), 'vector_font': {'colors'},
            'texture': {'split'}, 'sound': set(), 'pixels': {'shades', 'mips'}, 'uv_mesh': {'fit', 'zup', 'scale'},
-           'ui': set()}
+           'ui': set(), 'world': {'shades', 'dark', 'peak'}}
 VARIANTS = {('texture', 'pixels'): 'pixels', ('mesh', 'uv'): 'uv_mesh'}   # load(..., pixels=1) and so on
 
 
@@ -148,6 +150,7 @@ class AssetMixin:
             data = getattr(self, 'asset_' + kind)(path, opts, ptr, info)
         except (PNGError, FontError, AudioError, UIError, ValueError, KeyError, IndexError) as e:
             raise CompileError(f'{self.path}:{getattr(node, "lineno", "?")}: {rel}: {e}')
+        ptr = info['ptr']               # a loader that loads other files first moves it
         self.rom.append(ASSET_KINDS[kind])
         self.rom.extend(data)
         info['words'] = len(data) + 1
@@ -167,27 +170,76 @@ class AssetMixin:
         Returns [w, h, shades, levels, then first texel, width, height per level].
         shades=n stores n copies of each level, from full brightness down to 1/n.
         Levels are mipmaps, each half the size of the one before (mips=0 for one)."""
+        shades = max(int(opts.get('shades', 1)), 1)
+        return self.pixel_texture(path, [(shades - k) / shades for k in range(shades)],
+                                  opts.get('mips', 1), info)
+
+    def pixel_texture(self, path, brightness, mips, info):
+        """Store a PNG in _texels: one copy per brightness, for each mipmap level."""
         with open(path, 'rb') as fh:
             w, h, rows = png_decode(fh.read())
-        shades = max(int(opts.get('shades', 1)), 1)
-        levels = [[px[:3] for px in row] for row in rows]
-        levels = [levels]
-        while opts.get('mips', 1) and (len(levels[-1]) > 1 or len(levels[-1][0]) > 1):
+        levels = [[[px[:3] for px in row] for row in rows]]
+        while mips and (len(levels[-1]) > 1 or len(levels[-1][0]) > 1):
             levels.append(half_size(levels[-1]))
         texels = self.p.list_init.setdefault('_texels', [])
         self.p.lst('_texels')
         first = len(texels)
-        desc = [w, h, shades, len(levels)]
+        desc = [w, h, len(brightness), len(levels)]
         for img in levels:
             desc += [len(texels), len(img[0]), len(img)]
-            for k in range(shades):
-                f = (shades - k) / shades
+            for f in brightness:
                 for row in img:
                     for px in row:
-                        r, g, b = (int(c * f + 0.5) for c in px)
+                        r, g, b = (min(int(c * f + 0.5), 255) for c in px)
                         texels.append(r * 65536 + g * 256 + b)
         info['texels'] = len(texels) - first
         return desc
+
+    def asset_world(self, path, opts, ptr, info):
+        """A world exported by Blender (see src/compiler/assets/world.py). Its textures and
+        lightmap are loaded first, so the world's own pointer is only known afterwards."""
+        shades = max(int(opts.get('shades', 12)), 2)
+        levels = world_levels(shades, opts.get('dark', 0.03), opts.get('peak', 1.3))
+        doc = read_world(path)
+        folder = os.path.dirname(path)
+        mats = []
+        for m in doc['materials']:
+            mats.append(self.load_sub(os.path.join(folder, m['texture']), 'pixels',
+                                      lambda p, i: self.pixel_texture(p, levels, 1, i)))
+        lm = self.load_sub(os.path.join(folder, doc['lightmap']), 'lightmap',
+                           lambda p, i: self.lightmap_texture(p, levels, i))
+        base = len(self.rom) + 1
+        info['ptr'] = base
+        return build_world(doc, base, mats, lm, (self.rom[lm], self.rom[lm + 1]), levels)
+
+    def load_sub(self, path, kind, loader):
+        """Load a file that belongs to another asset into the static data; returns its pointer."""
+        rel = os.path.relpath(path, os.path.dirname(self.entry))
+        if not os.path.exists(path):
+            raise CompileError(f'{self.path}: cannot find {rel}')
+        ptr = len(self.rom) + 1
+        info = {'path': rel, 'kind': kind, 'ptr': ptr, 'costumes': 0, 'sounds': 0,
+                'bytes': os.path.getsize(path)}
+        data = loader(path, info)
+        self.rom.append(ASSET_KINDS[kind])
+        self.rom.extend(data)
+        info['words'] = len(data) + 1
+        self.assets.append(info)
+        return ptr
+
+    def lightmap_texture(self, path, levels, info):
+        """Grayscale lightmap (light stored with a 2.2 gamma) as shade indices in _texels:
+        [w, h, first texel]."""
+        with open(path, 'rb') as fh:
+            w, h, rows = png_decode(fh.read())
+        texels = self.p.list_init.setdefault('_texels', [])
+        self.p.lst('_texels')
+        first = len(texels)
+        table = [nearest_level(levels, (g / 255) ** 2.2 * LIGHT_SCALE) for g in range(256)]
+        for row in rows:
+            texels.extend(table[px[0]] for px in row)
+        info['texels'] = w * h
+        return [w, h, first]
 
     def asset_ui(self, path, opts, ptr, info):
         """[count, mouse state, then one record of UI_FIELDS words per element]. Texts go

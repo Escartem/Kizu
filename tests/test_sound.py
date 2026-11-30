@@ -82,6 +82,32 @@ class SoundTest(unittest.TestCase):
         ''')
         self.assertTrue(got['finished'])
 
+    def test_loops_fade_and_keep_their_channels(self):
+        got, _ = run_vm('''
+        SOUND_CHANNELS = 5
+        SOUND_LOOPS = 2
+        from sound import *
+        HUM = synth("sine", 200, 200, 0.5, 0.4)
+        BLIP = synth("square", 900, 900, 0.05, 0.4)
+        loop_play(0, HUM, 60)
+        loop_play(1, HUM, 80)
+        loop_fade(1, 20, 0.2)
+        t0 = clock()
+        while clock() - t0 < 0.4:
+            loop_fade(1, 20, 0.2)
+            sound_update()
+        sfx(BLIP)
+        sfx_with(BLIP, 50, 0, 0)
+        wind = loop_volume(1)
+        music = loop_volume(0)
+        ''')
+        v = got['vars']
+        self.assertAlmostEqual(float(v['wind']), 20)
+        self.assertAlmostEqual(float(v['music']), 60)
+        sprites = [s[0] for s in got['sounds']]
+        self.assertEqual(sprites[:2], ['Kizu sound 0', 'Kizu sound 1'])
+        self.assertTrue(all(s in ('Kizu sound 2', 'Kizu sound 3', 'Kizu sound 4') for s in sprites[2:]))
+
 
 if __name__ == '__main__':
     unittest.main()

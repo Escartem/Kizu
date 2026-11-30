@@ -28,6 +28,39 @@ calm = abs(water_height(5, 5) - 1) + abs(water_height(7, 5) - 1)
         self.assertGreater(v['ring'], 0.02)           # the wave reached 2 units away
         self.assertLess(v['calm'], 0.002)             # and died down
 
+    def test_sized_emitters_and_readout(self):
+        # a torch at a third of the size: smaller particles that rise less; fx_particle
+        # reads them out for other renderers, and water_sim runs without a mesh
+        v, _ = vm('''
+from fx import *
+fx_init(200, 2)
+fire = fx_emitter(FIRE, 0, 0, 0, 40, 0)
+torch = fx_emitter(FIRE, 10, 0, 0, 40, 0)
+fx_emitter_size(torch, 0.3)
+for i in range(60):
+    fx_update(1 / 60)
+big = 0
+small = 0
+big_top = 0
+small_top = 0
+for i in range(fx_capacity()):
+    if fx_particle(i):
+        if fx_px < 5:
+            big = max(big, fx_psize)
+            big_top = max(big_top, fx_py)
+        else:
+            small = max(small, fx_psize)
+            small_top = max(small_top, fx_py)
+water_sim(0, 0, 4, 8, 1)
+water_drop(2, 2, 0.1)
+for i in range(3):
+    water_update(1 / 30)
+dip = 1 - water_height(2, 2)
+''')
+        self.assertAlmostEqual(v['small'] / v['big'], 0.3, delta=0.02)
+        self.assertLess(v['small_top'], v['big_top'] * 0.5)
+        self.assertGreater(v['dip'], 0.01)
+
     def test_fountain_and_fire(self):
         v, got = vm('''
 from fx import *

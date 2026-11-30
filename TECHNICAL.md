@@ -140,6 +140,7 @@ pointer holds the asset kind, so libraries can check what they receive.
 | `.png` | `ASSET_TEXTURE` | row strip costumes, plus a descriptor |
 | `.png`, `pixels=1` | `ASSET_PIXELS` | `[w, h, shades, levels, first texel, width, height per level]`, texels in `_texels` |
 | `.ui` | `ASSET_UI` | `[count, mouse state, one UiEl record per element]`, texts in `_ui_text` |
+| `.world` | `ASSET_WORLD` | header, material and chunk pointers, chunks, props, colliders, zones, heightmap (see `src/compiler/assets/world.py`); its textures and lightmap are loaded as separate assets |
 | `.obj`, `uv=1` | `ASSET_UV_MESH` | `[nv, nt, center, radius, x y z per vertex, a b c u0 t0 u1 t1 u2 t2 wrap per triangle]` |
 | `.wav`, `.mp3` | `ASSET_SOUND` | `[sound number, length in seconds]` |
 
@@ -252,8 +253,79 @@ of the buffer: colors and depths.
   its texel from that shade copy, so there is no color math per pixel. Baked lighting needs
   nothing: the texture already holds it.
 * **Output**: each row is drawn with one pen line per run of same-colored pixels, from the
-  center of its first pixel to the center of its last, with the pen as wide as a pixel.
+  center of its first pixel to the center of its last. scratch-render colors a pixel by
+  `clamp((width + 1) / 2 - distance, 0, 1)`, so with the normal pen any width above 1
+  bleeds into the next row (21 percent at 1.42). The high quality pen works on scaled up
+  pixels, where a line 1 pixel wide leaves the corners between runs and part of the row
+  seams uncovered, and those keep the last frame: they look like specks drifting over the
+  image. `raster_hq` switches the width, 1.001 or 1.75, which covers the corners up to 4
+  times scaling.
+* **Clipping**: a triangle edge crossing the near plane is always cut starting from its
+  corner in front, so two triangles sharing the edge get the same point and no crack.
   Reading a pixel also resets it to the background color for the next frame.
+
+**Worlds and lightmaps.** A `.world` is a scene exported from Blender, with a lightmap
+baked by Cycles. Every material texture is stored in 12 shades whose brightness goes
+from 1.3 down to 0.03 in equal ratios, so dark rooms get as many steps as bright ones.
+The lightmap is stored as the index of the nearest shade, worked out at compile time with
+a table of the 256 gray levels. Triangles carry a second pair of coordinates for the
+lightmap, interpolated like u and t; each pixel reads its shade from the lightmap, then
+the texel of that shade. The world loader loads its textures and lightmap first, so its
+own pointer is only known after them; `load_asset` takes it from `info['ptr']`.
+
+**Moving props.** The bake leaves the props out (they cast no shadow and bounce no light),
+then bakes each prop on its own, so the lightmap has no shadow that stays behind when they
+move. Their shadows are written into the lightmap at run time instead, so drawing costs
+nothing more:
+
+* **Receivers**: at compile time, every triangle facing up becomes a receiver: the texels
+  it covers, the world point of each texel, and its three edges in texels. Edges shared
+  with a neighbor in the same lightmap island go through the corners and only one side
+  takes the texels on them; the others are pushed out by 0.75 texel, since pixels near an
+  edge read texels whose centers are just outside. A grid of 4 m cells lists the
+  receivers. Sampling 46,320 points on the game's floors, every texel read is covered.
+* **Stamping**: `world_prop_move` takes the prop's shadow out of the lightmap when it
+  moved, then darkens the texels under its new footprint and logs each change, so taking
+  it out again restores the exact values even where shadows overlap. The footprint is the
+  rectangle of the box's two least upright axes. Right under the box the ground gets 2
+  shades darker, fading with height, so overlapping props add up slowly instead of
+  going black; where the sun reaches, the ground
+  goes down to the shade level of open shade (measured on the bake: 0.57 outside, 0.3
+  indoors) over the box's outline shifted along the sun at its bottom, middle and top.
+  The game's props darken 13 to 982 texels each.
+* **Prop light**: the prop's own texels keep their bake, shifted by the difference in
+  shade between the ground under it now and where it was baked. The ground is read at
+  five points without the props' shadows (each logged change there is taken back out)
+  and the median is kept, so a point under a wall or in another prop's shadow does not
+  make it jump. Outside, the sky lights
+  every side, so no face of a moved prop gets darker than one step past the shade level.
+
+**Sky.** With `raster_sun` or `raster_clouds`, the pixels nothing covers are left at -1
+when the buffer is reset, and `raster_present` works out their color while it reads them:
+the ray through the pixel moves by a fixed step along a row, so it costs three additions
+per pixel, plus for the sky one division to reach the cloud layer, a look into a 64 by 64
+map of cloud levels (value noise in three octaves that tiles), and a dot product against
+the sun. Every other sky pixel repeats the one before it. Each row's four cloud colors and
+the glow are mixed once per row. A frame of only sky takes 1,166 ms to present in
+scratch-vm, against 287 ms with the plain gradient.
+
+**Dots.** Particles are queued with `raster_dot` and drawn after the frame with the pen, as
+round see-through dots far to near. The depth buffer is still there, so a dot whose center
+pixel holds something nearer than its front is dropped.
+
+Chunks are 10 by 10 m. `raster_world` tests each chunk's bounding sphere against the
+view and draws the visible ones nearest first, so the depth test skips most of the pixels
+behind them. `raster_sky` colors each row by the elevation of the view through it, when
+`raster_present` resets the color buffer; the next frame shows it, one frame late, which
+cannot be seen.
+
+**Crisp or grainy.** Two things decide how clean a raster frame looks. Lightmap noise:
+with 12 to 16 shades, each step is 18 to 29 percent brighter than the next, so a few
+percent of bake noise flips pixels between steps and shows as grain; the game's bake is
+denoised, which took the noise in dark areas from 9 to 3.5 percent. Texel size on screen:
+when a texel covers several pixels the image looks crisp, when it covers one or two,
+photographic textures look grainy. The reference room spreads one 512 px atlas over a whole
+room, so its texels are large; the game uses 32 px repeating textures for the same effect.
 
 **Texture size.** A pixel reads one texel whatever the texture size, so big textures cost
 storage, not fill time. They do cost pen lines: finer detail means shorter runs of one
@@ -327,25 +399,40 @@ tracer; the code here is written for Kizu's general scene.
 
 ## Physics
 
-`phys` simulates spheres and boxes that never rotate. Each frame is split into substeps
-of at most 1/60 s; frames longer than 1/20 s run in slow motion rather than letting
-bodies tunnel through each other.
+`phys` simulates spheres and boxes that turn: boxes tip over and tumble, spheres roll.
+Each frame is split into substeps of at most 1/60 s; frames longer than 1/20 s run in
+slow motion rather than letting bodies tunnel through each other.
 
-* **Substep**: gravity, buoyancy and water drag change the velocities, then the contact
-  solver runs 4 passes, then positions move.
-* **Contacts**: sphere to sphere, box to box (the axis of least overlap) and box to
-  sphere (through the point of the box closest to the center). Each contact removes the
-  closing speed, adds bounce for impacts faster than 1 unit per second, removes sliding
-  speed up to friction times the push, and moves the bodies apart by 80% of the overlap
-  beyond a small slop. A contact uses the lower bounce and friction of its two bodies;
-  static bodies default to 1, so the moving body decides.
-* **Cost**: only pairs with an awake body are tested, after a quick bounding box check.
-  A body that stays slow while resting on something for half a second falls asleep and
-  counts as static until something moving touches it. The sleep speed grows with the
-  speed gravity adds per substep, since resting bodies in a stack keep a little of it.
-* **Player**: a first person player is a tall box with no bounce or friction. Setting its
-  horizontal velocity each frame walks it. Walls stop it, lighter bodies get pushed by the
-  contact solver, and `on_ground` tells when it can jump.
+* **Bodies**: each has a position, a velocity, an orientation (a quaternion, and the
+  matching matrix) and a spin. The inertia of a box comes from its size and mass, so a
+  long plank turns more easily around its length. `phys_lock_rotation` sets the inverse
+  inertia to 0, which keeps players upright.
+* **Substep**: gravity, buoyancy and water drag change the velocities. The contacts are
+  found once, the solver runs 8 passes over them, then positions and orientations move
+  and overlaps are pushed apart.
+* **Contacts**: box to box uses the separating axis test over the 3 + 3 face normals and
+  the 9 edge cross products. When a face is the best axis, the face of the other box that
+  points most against it is clipped to its four sides, which gives up to 8 points, so
+  boxes rest flat and stacks stay put. When an edge pair is best, the contact is the
+  point between the two closest edges. Spheres touch boxes at the closest point of the
+  box. The ground plane and the terrain test each corner of a box, or the lowest point of
+  a sphere, against the plane or the heightmap with its slope as the normal.
+* **Solver**: impulses at each contact point, so an off center contact also turns the
+  bodies. The normal impulse adds up over the passes and never pulls; friction along two
+  tangents stays within friction times the normal impulse. Contacts start 2 cm before
+  touching: a gap may close in the substep but not more, which keeps resting bodies calm.
+  Bounce applies to impacts faster than 1 unit per second. After moving, each touching
+  pair is pushed apart by 80% of its deepest overlap beyond a small slop. A contact uses
+  the lower bounce and friction of its two bodies; static bodies default to 1.
+* **Cost**: only pairs with an awake body are tested, after a check on their bounding
+  boxes in the world. A body that stays slow and stops spinning while resting on
+  something for half a second falls asleep and counts as static until something moving
+  touches it. In the game, the 9 props and the player give 36 contacts while awake, and
+  none once the props sleep.
+* **Player**: a first person player is a tall box with no bounce or friction and its
+  rotation locked. Setting its horizontal velocity each frame walks it. Walls stop it,
+  lighter bodies get pushed and turned by the contacts, and `on_ground` tells when it can
+  jump. The game's player follows the terrain itself, so it sets `skip_ground`.
 
 ## Effects
 
@@ -436,6 +523,9 @@ These behaviors were checked in the scratch-vm and scratch-render sources.
   the main one.
 * **Stop all** also removes speech bubbles, so `panic` shows its message in a variable
   monitor, which stays.
+* **MP3 length**: the frames of a variable bitrate file differ in size, so the length comes
+  from walking every frame. The LAME tag in the first frame records the silence the encoder
+  added at both ends, which browsers drop; it is taken off so loops restart on time.
 * **Random**: `pick random` returns whole numbers unless an input contains a `.`. Kizu
   keeps `1.0` as `1.0` so `random(0, 1.0)` returns fractions.
 
@@ -537,8 +627,11 @@ What else to update when the project changes, so nothing gets out of date.
   for column layouts.
 
 **Raster library**
-* A new per-pixel attribute needs a gradient pair in `_ra_tri`, a start value in `_ra_rows`,
-  a step in the span functions and a slot in the clip buffers (`_ra_ci`, `_ra_co`).
+* Corners carry 8 values (x, y, depth, u, t, s, p, q). A new per-pixel value needs a slot
+  there (`_ra_corner`, `_ra_ci`, `_ra_co`), a gradient pair in `_ra_tri`, a start value in
+  `_ra_rows` and a step in the span functions.
+* The `.world` layout: `src/compiler/assets/world.py`, `src/lib/raster/world.py`, the
+  Blender exporter and the asset table above.
 * Changing the `pixels` or `uv_mesh` layouts: `asset_pixels` and `parse_uv_obj`, the raster
   library and the asset table above.
 

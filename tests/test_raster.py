@@ -141,6 +141,70 @@ class RasterRunTest(VMTestCase):
         want = -f / 6 + h / 2 - 0.5                      # buffer row of z = -6
         self.assertLess(abs(float(got['vars']['edge']) - want), 1.5)
 
+    def test_dots_hide_behind_walls(self):
+        src = self.SETUP + '''
+    raster_draw(wall(-4, 0.5), G, ident)
+    raster_dot(0, 0, -6, 0.2, 0xFF0000, 1)          # behind the wall
+    raster_dot(0, 0, -3, 0.2, 0x123456, 1)          # in front of it
+    raster_dot(2, 0, -6, 0.2, 0x654321, 0.5)        # beside it
+    queued = raster_dot_count()
+    raster_present()
+    raster_dots()
+    left = raster_dot_count()
+    '''
+        got, _ = run_vm(src, folder=self.folder())
+        self.assertEqual(float(got['vars']['queued']), 2)
+        self.assertEqual(float(got['vars']['left']), 0)
+        dots = [s for s in got['lines'] if s[4] in (255 * 16777216 + 0x123456, 128 * 16777216 + 0x654321)]
+        self.assertEqual(len(dots), 2)
+        # the far dot is drawn first, so the near one ends up on top
+        self.assertEqual(dots[0][4] % 16777216, 0x654321)
+
+    def test_sky_sun_and_clouds(self):
+        def colors(extra):
+            got, _ = run_vm('''
+            from raster import *
+            raster_init(60, 4)
+            raster_sky(0x000080, 0x0000FF, 0x00FF00)
+            ''' + extra + '''
+            raster_present()
+            raster_present()
+            ''')
+            return {s[4] % 16777216 for s in got['lines']}
+        sun = colors('''
+            camera(0, 0, 0, 0, 0)
+            raster_sun(0, 0.1, -1, 8, 0xFFFF00)
+            ''')
+        self.assertIn(0xFFFF00, sun)
+        clear = colors('''
+            camera(0, 0, 0, 0, 60)
+            raster_clouds(0, 100, 50, 0, 0, 0xFFFFFF)
+            ''')
+        cloudy = colors('''
+            camera(0, 0, 0, 0, 60)
+            raster_clouds(1, 100, 50, 0, 0, 0xFFFFFF)
+            ''')
+
+        def white(cs):
+            return [c for c in cs if c // 65536 > 180 and c // 256 % 256 > 180]
+        self.assertEqual(white(clear), [])
+        self.assertGreater(len(white(cloudy)), 0)
+
+    def test_pen_width_follows_hq(self):
+        # the normal pen bleeds into the next row past 1 pixel; the high quality pen needs
+        # wider lines to cover the corners between runs
+        for hq, want in ((0, 2.002), (1, 3.5)):
+            got, _ = run_vm(f'''
+            tw_config(hq={hq})
+            from raster import *
+            raster_init(60, 2)
+            width = _ra_pen
+            raster_hq(1 - {hq})
+            other = _ra_pen
+            ''')
+            self.assertAlmostEqual(float(got['vars']['width']), want, places=6)
+            self.assertNotAlmostEqual(float(got['vars']['other']), want, places=3)
+
 
 if __name__ == '__main__':
     unittest.main()

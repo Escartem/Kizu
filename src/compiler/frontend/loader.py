@@ -245,3 +245,4 @@ class LoaderMixin:
         self.p.tw_options.update(opts)
         self.consts['STAGE_W'] = opts.get('width', self.consts['STAGE_W'])
         self.consts['STAGE_H'] = opts.get('height', self.consts['STAGE_H'])
+        self.consts['TW_HQ'] = int(bool(opts.get('hq', self.consts['TW_HQ'])))

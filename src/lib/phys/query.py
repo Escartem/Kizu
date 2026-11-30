@@ -1,7 +1,5 @@
 """Raycasts, contact events and drawing helpers."""
 
-from r3d import *
-
 phys_hit_t = 0              # phys_raycast results
 phys_hit_nx = 0
 phys_hit_ny = 0
@@ -21,7 +19,7 @@ def phys_raycast(ox, oy, oz, dx, dy, dz, max_dist, skip: Body) -> Body:
             if b.kind == SPHERE:
                 t = _ph_ray_sphere(ox - b.x, oy - b.y, oz - b.z, dx, dy, dz, b.hx)
             else:
-                t = _ph_ray_box(ox - b.x, oy - b.y, oz - b.z, dx, dy, dz, b.hx, b.hy, b.hz)
+                t = _ph_ray_obb(b, ox, oy, oz, dx, dy, dz)
             if t < phys_hit_t:
                 phys_hit_t = t
                 best = b
@@ -34,20 +32,37 @@ def phys_raycast(ox, oy, oz, dx, dy, dz, max_dist, skip: Body) -> Body:
             phys_hit_ny = hy / best.hx
             phys_hit_nz = hz / best.hx
         else:
-            # the face whose plane the hit point is closest to
-            ex = abs(abs(hx) - best.hx)
-            ey = abs(abs(hy) - best.hy)
-            ez = abs(abs(hz) - best.hz)
-            phys_hit_nx = 0
-            phys_hit_ny = 0
-            phys_hit_nz = 0
+            # the face whose plane the hit point is closest to, in the box's own axes
+            lx = best.r0 * hx + best.r3 * hy + best.r6 * hz
+            ly = best.r1 * hx + best.r4 * hy + best.r7 * hz
+            lz = best.r2 * hx + best.r5 * hy + best.r8 * hz
+            ex = abs(abs(lx) - best.hx)
+            ey = abs(abs(ly) - best.hy)
+            ez = abs(abs(lz) - best.hz)
+            nx = 0
+            ny = 0
+            nz = 0
             if ex < ey and ex < ez:
-                phys_hit_nx = 1 if hx > 0 else -1
+                nx = 1 if lx > 0 else -1
             elif ey < ez:
-                phys_hit_ny = 1 if hy > 0 else -1
+                ny = 1 if ly > 0 else -1
             else:
-                phys_hit_nz = 1 if hz > 0 else -1
+                nz = 1 if lz > 0 else -1
+            phys_hit_nx = best.r0 * nx + best.r1 * ny + best.r2 * nz
+            phys_hit_ny = best.r3 * nx + best.r4 * ny + best.r5 * nz
+            phys_hit_nz = best.r6 * nx + best.r7 * ny + best.r8 * nz
     return best
+
+
+def _ph_ray_obb(b: Body, ox, oy, oz, dx, dy, dz):
+    """Distance to a box along a ray, worked out in the box's own axes."""
+    ox -= b.x
+    oy -= b.y
+    oz -= b.z
+    return _ph_ray_box(b.r0 * ox + b.r3 * oy + b.r6 * oz, b.r1 * ox + b.r4 * oy + b.r7 * oz,
+                       b.r2 * ox + b.r5 * oy + b.r8 * oz, b.r0 * dx + b.r3 * dy + b.r6 * dz,
+                       b.r1 * dx + b.r4 * dy + b.r7 * dz, b.r2 * dx + b.r5 * dy + b.r8 * dz,
+                       b.hx, b.hy, b.hz)
 
 
 def _ph_ray_sphere(ox, oy, oz, dx, dy, dz, r):
@@ -102,8 +117,9 @@ def phys_event_count():
 
 
 def phys_event(i):
-    """Impact i of the last phys_step, as a pointer to [x, y, z, speed]."""
-    return _ph_events + i * 4
+    """Impact i of the last phys_step, as a pointer to [x, y, z, speed, body a, body b].
+    A body is 0 for the ground and the terrain."""
+    return _ph_events + i * 6
 
 
 def phys_awake():
@@ -116,9 +132,20 @@ def phys_awake():
 
 
 def phys_model(b: Body, m):
-    """Set model matrix m to place a mesh on body b. Draw spheres with a mesh of radius 1:
-    they are scaled to the body and roll. Draw boxes with mesh_box(hx, hy, hz, ...)."""
+    """Set model matrix m to place a mesh on body b, turned with it. Draw spheres with a
+    mesh of radius 1, which is scaled to the body. Draw boxes with mesh_box(hx, hy, hz, ...)."""
+    k = 1
     if b.kind == SPHERE:
-        transform(m, b.x, b.y, b.z, b.roll_x, 0, b.roll_z, b.hx)
-    else:
-        transform(m, b.x, b.y, b.z, 0, 0, 0, 1)
+        k = b.hx
+    m[0] = b.r0 * k
+    m[1] = b.r1 * k
+    m[2] = b.r2 * k
+    m[3] = b.x
+    m[4] = b.r3 * k
+    m[5] = b.r4 * k
+    m[6] = b.r5 * k
+    m[7] = b.y
+    m[8] = b.r6 * k
+    m[9] = b.r7 * k
+    m[10] = b.r8 * k
+    m[11] = b.z

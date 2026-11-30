@@ -3,6 +3,41 @@
 Versions follow `MAJOR.MINOR.PATCH`. The number lives in `src/compiler/version.py` and is
 written into every compiled project.
 
+## 0.5.0
+
+* Worlds: `load(Path("x.world"))` loads a scene exported from Blender with its textures
+  and a baked lightmap; `raster_world` draws it with chunk culling, nearest first.
+* `raster_sky(zenith, horizon, ground)`: a sky gradient for the pixels nothing covers.
+* `raster_hq(on)` and the `TW_HQ` constant: the high quality pen gets wider lines, which
+  stops old pixels showing between runs.
+* Near plane clipping cuts shared edges the same way for both triangles, so no cracks.
+* `world_height`, `world_colliders`, `world_spawn` for walking around a world, and zones:
+  `world_surface` and `world_indoor` say what the ground is and whether a point is inside.
+* World props: objects physics moves, each with its weight, drawn with `raster_world_prop`.
+* Physics: friction between two bodies pushed them along instead of holding them back, so
+  boxes resting on static boxes sped up forever. The ground plane was not affected.
+* Physics: bodies turn. Boxes tip over and tumble and spheres roll, with contact points
+  from face clipping, so boxes rest flat and stacks hold. `phys_push_at`, `phys_set_spin`,
+  `phys_set_rotation`, `phys_lock_rotation` for players, and `phys_model` turns the mesh.
+* Physics: `phys_terrain` collides with a heightmap, such as `world_heightmap(w)`, and
+  `skip_ground` lets a body through the ground and the terrain.
+* Worlds: props cast their shadows into the lightmap where they are, with
+  `world_prop_move`, and take the light of the ground under them, read without the
+  other props' shadows. The compiler finds the
+  surfaces facing up that receive them. `raster_world_prop` takes a model matrix, and
+  `world_light` reads the light of the ground at a point.
+* Sky: `raster_sun` and `raster_clouds` add a sun and drifting clouds to `raster_sky`,
+  worked out per pixel where nothing is drawn.
+* `raster_dot` and `raster_dots`: see-through dots over the frame for particles, hidden
+  behind nearer surfaces. `fx_particle` reads particles out for them, `fx_emitter_size`
+  scales an emitter, and `water_sim` runs the waves without an r3d mesh.
+* Worlds: markers, places Blender marks for effects (`world_markers`, `world_marker`).
+* Physics events name the two bodies, and `phys_event_speed` sets the speed they start at.
+  `sfx_at_with` plays a positional sound with its own volume and pitch.
+* MP3 lengths are exact: every frame is counted and the encoder's padding is taken off.
+* Sound loops: `SOUND_LOOPS` channels for music and ambience, with `loop_play`, `loop_fade`
+  and `loop_stop`.
+
 ## 0.4.0
 
 * `gui` library: menus and HUDs from `.ui` layout files, with panels, labels, buttons,

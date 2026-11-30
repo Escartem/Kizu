@@ -231,6 +231,7 @@ play_sound_on(2, COIN, 70, 5, 60)           # half a semitone up, on the right
 | `.png` with `pixels=1` | `ASSET_PIXELS` | for `raster`: `shades`: copies for lighting, 16 is smooth; `mips`: 0 for no mipmaps |
 | `.wav`, `.mp3` | `ASSET_SOUND` | |
 | `.ui` | `ASSET_UI` | see [gui](#gui) |
+| `.world` | `ASSET_WORLD` | for `raster`: `shades` (default 12), `dark` and `peak`: the darkest and brightest shade |
 
 An asset assigned to an ALL_CAPS name is only included if the name is used.
 `TEXTURES`, `VECTOR_FONTS` and `SOUNDS` hold how many of each the program uses.
@@ -241,6 +242,7 @@ An asset assigned to an ALL_CAPS name is only included if the name is used.
 |---|---|
 | `tw_config(...)` | TurboWarp settings, at the top level: `framerate`, `turbo`, `interpolation`, `hq`, `width`, `height`, `fencing`, `max_clones`, `misc_limits` |
 | `STAGE_W`, `STAGE_H` | stage size from `tw_config`, 480 by 360 by default |
+| `TW_HQ` | 1 when `tw_config(hq=True)` is set |
 | `@recursive` | the function may call itself, directly or not |
 | `@nowarp` | the function runs with screen refresh, so it can wait |
 
@@ -381,9 +383,10 @@ Several UIs can be updated and drawn in the same frame, such as a HUD under a pa
 
 ## sound library
 
-`from sound import *`. Effects and looping music on separate channels, a master volume,
-fades and positional sound. Call `sound_update()` once per frame. Channel 0 plays the
-music, effects take turns on the others.
+`from sound import *`. Effects, looping music and ambience on separate channels, a master
+volume, fades and positional sound. Call `sound_update()` once per frame. The first
+`SOUND_LOOPS` channels play loops (channel 0 is the music); effects take turns on the
+others.
 
 ```python
 JUMP = synth("square", 300, 900, 0.18, 0.5)
@@ -403,6 +406,10 @@ while True:
 | `sfx_with(s, volume, pitch, pan)` | play an effect with its own volume (0 to 100), pitch (10 per semitone) and pan (-100 to 100) |
 | `sfx_varied(s, spread)` | play an effect with a random pitch, up to `spread` either way |
 | `sfx_at(s, x, y, z)` | play an effect from a point of the r3d scene: quieter with distance, panned to its side |
+| `sfx_at_with(s, x, y, z, volume, pitch)` | `sfx_at` with its own volume and pitch |
+| `loop_play(k, s, volume)` | loop `s` on loop channel `k` (0 is the music) |
+| `loop_fade(k, volume, seconds)` | move loop `k` to `volume`; calling it again with the same volume changes nothing, so it can run every frame |
+| `loop_stop(k)`, `loop_volume(k)` | silence loop `k`; its volume right now |
 | `music_play(s, volume)` | loop `s` on channel 0 |
 | `music_volume(volume)` | change the music volume while it plays |
 | `music_stop()` | silence the music |
@@ -413,6 +420,8 @@ while True:
 | `sound_update()` | run fades and loop the music; call once per frame |
 
 `SOUND_RANGE` (default 6) is the distance up to which `sfx_at` plays at full volume.
+`SOUND_LOOPS` (default 1) is the number of loop channels; set it at the top of the program,
+like `SOUND_CHANNELS`, to play ambience next to the music.
 Scratch cannot stop a single sound, so `music_stop` mutes the music channel until the
 track ends.
 
@@ -527,6 +536,13 @@ while True:
 | `raster_draw(mesh, tex, model)` | draw a mesh with a `pixels=1` texture, placed by `model`; returns 0 when out of view |
 | `raster_present()` | put the frame on the stage and start the next one |
 | `raster_background(color)` | color where nothing is drawn |
+| `raster_hq(on)` | pen width for TurboWarp's high quality pen; on by default with `tw_config(hq=True)` |
+| `raster_sky(zenith, horizon, ground)` | a sky gradient instead, following the camera; it costs a few operations per row |
+| `raster_sun(x, y, z, size, color)` | a sun disc towards (x, y, z), `size` degrees wide, with a glow; needs `raster_sky` |
+| `raster_clouds(cover, height, scale, wind_x, wind_z, color)` | clouds on a layer `height` above the camera, covering `cover` (0 to 1) of the sky, a map `scale` meters across, drifting with the wind in meters per second; needs `raster_sky` |
+| `raster_dot(x, y, z, size, color, alpha)` | queue a round see-through dot, `size` wide in world units, for particles; hidden when the pixel at its center is nearer. Call before `raster_present` |
+| `raster_dots()` | draw the queued dots far to near over the frame; call after `raster_present` |
+| `raster_dot_count()` | dots queued this frame |
 | `raster_near(d)` | near plane distance (default 0.05) |
 | `raster_light(x, y, z, strength, ambient)` | sun towards (x, y, z), plus ambient light |
 | `raster_point(i, x, y, z, radius, strength)` | point light `i` (0 to 3), fading to 0 at `radius`; strength 0 turns it off |
@@ -538,6 +554,29 @@ while True:
 Lighting only applies to textures loaded with `shades`. It is computed at the corners of
 each triangle, so split big surfaces into cells (`raster_grid`) to light them smoothly.
 Textures without `shades` show as they are, which suits lighting baked in Blender.
+
+**Worlds**: a `.world` file holds a whole scene exported from Blender: chunks of
+triangles, a texture per material, a baked lightmap, box colliders, zones (boxes that say
+what the ground is made of and whether it is indoors), props (objects physics moves), a
+terrain heightmap, a spawn point and the sun's direction. Its format is described in
+`src/compiler/assets/world.py`.
+
+| Function | Description |
+|---|---|
+| `raster_world(w)` | draw a world loaded with `load(Path("x.world"))`, nearest chunks first |
+| `raster_world_chunks()` | chunks drawn in the last `raster_world` |
+| `world_spawn(w)` | pointer to the spawn point: x, y, z, yaw |
+| `world_colliders(w)`, `world_collider(w, i)` | box colliders, each `[x, y, z, hx, hy, hz]` |
+| `world_height(w, x, z)` | terrain height, between the heightmap samples |
+| `world_zone(w, x, y, z)` | the smallest zone holding a point, `[x y z hx hy hz surface indoor]`, or 0 |
+| `world_surface(w, x, y, z)` | the ground there: `SURFACE_DIRT`, `SURFACE_STONE`, `SURFACE_WOOD`, `SURFACE_WATER`, `SURFACE_SNOW` or `SURFACE_GRASS` |
+| `world_heightmap(w)` | the heightmap, for `phys_terrain` |
+| `world_props(w)`, `world_prop(w, i)` | objects meant for physics, each `[chunk, mass, x, y, z, hx, hy, hz]` at its starting place |
+| `world_prop_move(w, i, m)` | tell the world where prop `i` is, as a model matrix (from `phys_model`): its shadow in the lightmap and its own light follow it. Call before `raster_world` |
+| `raster_world_prop(w, i, m)` | draw prop `i` placed by model matrix `m` |
+| `world_light(w, x, y, z)` | lightmap shade of the highest upward surface at `(x, z)` below `y`, 0 being the brightest, or -1 |
+| `world_indoor(w, x, y, z)` | 1 inside a zone marked indoors |
+| `world_markers(w)`, `world_marker(w, i)` | places marked in Blender for effects, each `[kind, x, y, z, size]` with kind `MARKER_FIRE`, `MARKER_TORCH` or `MARKER_WATER` |
 
 **Meshes**
 
@@ -635,9 +674,9 @@ modes. Metal roughness is ignored in sharp mode: metals are perfect mirrors.
 
 ## phys
 
-`from phys import *`. Spheres and boxes with gravity, bounce, friction and a ground plane.
-Boxes stay axis-aligned and never rotate, which keeps stacks stable. Bodies that stop
-moving fall asleep and cost almost nothing until something touches them.
+`from phys import *`. Spheres and boxes with gravity, bounce, friction, a ground plane and
+a terrain heightmap. Bodies turn: boxes tip over and tumble, spheres roll. Bodies that
+stop moving fall asleep and cost almost nothing until something touches them.
 
 ```python
 phys_init(32)
@@ -646,6 +685,7 @@ crate = phys_box(2, 0.5, 0, 0.5, 0.5, 0.5, 8)   # x, y, z, half sizes, mass
 wall = phys_box(0, 1, -5, 6, 1, 0.25, 0)       # mass 0: static
 player = phys_box(0, 0.9, 4, 0.3, 0.9, 0.3, 80)
 phys_material(player, 0, 0)                    # no bounce, no friction
+phys_lock_rotation(player)                     # stays upright
 t = 0
 while t < 5:
     dt = frame_sync(60)
@@ -662,6 +702,7 @@ while t < 5:
 | `phys_step(dt)` | advance by `dt` seconds; frames longer than 1/20 s run in slow motion |
 | `phys_gravity(g)` | vertical acceleration (default -9.8) |
 | `phys_ground(on, y)` | turn the ground plane on or off, at height `y` |
+| `phys_terrain(hm)` | collide with a heightmap `[x0, z0, step, n, n * n heights]`, such as `world_heightmap(w)`; 0 turns it off |
 | `phys_water(x0, z0, x1, z1, level, buoyancy, drag)` | water up to `level` in that rectangle; buoyancy 1 is neutral, 2 floats half submerged |
 
 **Bodies**
@@ -672,7 +713,11 @@ while t < 5:
 | `phys_box(x, y, z, hx, hy, hz, mass)` | add a box with half sizes `hx`, `hy`, `hz`; mass 0 makes it static |
 | `phys_material(b, bounce, friction)` | bounce from 0 to 1, friction from 0 to about 1; a contact uses the lower values of its two bodies |
 | `phys_push(b, ix, iy, iz)` | apply an impulse (velocity changes by impulse / mass) |
+| `phys_push_at(b, ix, iy, iz, px, py, pz)` | apply an impulse at a point; off center it also spins the body |
 | `phys_set_velocity(b, vx, vy, vz)` | set the velocity |
+| `phys_set_spin(b, wx, wy, wz)` | set the spin, in degrees per second around each axis |
+| `phys_set_rotation(b, ax, ay, az, angle)` | turn a body to `angle` degrees around the unit axis `(ax, ay, az)`, from upright |
+| `phys_lock_rotation(b)` | keep a body upright, for players and characters |
 | `phys_move(b, x, y, z)` | teleport |
 | `phys_wake(b)` | wake a sleeping body |
 | `phys_count()`, `phys_body(i)` | the bodies, in the order they were added |
@@ -680,15 +725,19 @@ while t < 5:
 
 A `Body` has fields you can read: `x`, `y`, `z`, `vx`, `vy`, `vz`, `hx`, `hy`, `hz`, `asleep`,
 `on_ground` (1 if something held it up during the last step), `in_water` (submerged
-fraction) and `tag`, which is free for the program.
+fraction), the spin `wx`, `wy`, `wz` in radians per second, the rotation matrix `r0` to `r8`
+(rows first: its columns are the body's own axes) and `tag`, which is free for the
+program. Setting `skip_ground` to 1 lets a body through the ground plane and the terrain,
+for players that follow the ground themselves.
 
 **Queries**
 
 | Function | Description |
 |---|---|
 | `phys_raycast(ox, oy, oz, dx, dy, dz, max_dist, skip)` | first body along a ray with a unit direction, ignoring `skip` (or `None`); sets `phys_hit_t` and `phys_hit_nx`, `phys_hit_ny`, `phys_hit_nz` |
-| `phys_event_count()`, `phys_event(i)` | impacts of the last step faster than 2.5 units per second; `phys_event(i)` points to `[x, y, z, speed]` |
-| `phys_model(b, m)` | set matrix `m` to draw a mesh on body `b`: a radius 1 mesh for spheres (scaled and rolling), `mesh_box(hx, hy, hz, ...)` for boxes |
+| `phys_event_count()`, `phys_event(i)` | impacts of the last step; `phys_event(i)` points to `[x, y, z, speed, a, b]`, the two bodies, `a` being 0 for the ground and the terrain |
+| `phys_event_speed(speed)` | impacts faster than this are recorded (default 2.5 units per second) |
+| `phys_model(b, m)` | set matrix `m` to draw a mesh on body `b`, turned with it: a radius 1 mesh for spheres (scaled), `mesh_box(hx, hy, hz, ...)` for boxes |
 
 ## fx
 
@@ -723,6 +772,8 @@ while True:
 | `fx_burst(kind, x, y, z, count, speed)` | `count` particles flying out, mostly upwards |
 | `fx_update(dt)` | spawn from the emitters and move the particles |
 | `fx_draw()` | queue the particles, between `begin_frame` and `end_frame` |
+| `fx_emitter_size(e, size)` | scale an emitter's particles and their speed: 0.3 turns a campfire into a torch |
+| `fx_capacity()`, `fx_particle(i)` | for other renderers: `fx_particle(i)` is 1 when particle `i` is alive and sets `fx_px`, `fx_py`, `fx_pz`, `fx_psize`, `fx_pcolor` and `fx_palpha`, for instance for `raster_dot` |
 | `fx_count()` | live particles |
 | `fx_wind(x, z)` | wind for fire and smoke (default 0.3, 0) |
 | `fx_floor(y)` | height where falling particles stop (default 0) |
@@ -732,6 +783,7 @@ while True:
 | Function | Description |
 |---|---|
 | `water_init(x0, z0, size, n, level, color)` | a square of water from (x0, z0), `n` cells per side, `color` when seen from above; returns its mesh, drawn with `draw_mesh` and an identity matrix |
+| `water_sim(x0, z0, size, n, level)` | the wave simulation alone, without a mesh, for drawing the surface another way from `water_height` |
 | `water_update(dt)` | run the wave simulation and shade the surface for the camera: call it after `camera` |
 | `water_drop(x, z, strength)` | start waves at (x, z): 0.02 is a raindrop, 0.15 a stone; `DROP` particles do it when they land |
 | `water_height(x, z)` | surface height |

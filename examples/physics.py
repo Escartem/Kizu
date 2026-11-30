@@ -127,6 +127,7 @@ def build():
         add_static(FIRE_X + cos(a) * 0.65, 0.1, FIRE_Z + sin(a) * 0.65, 0.14, 0.1, 0.14, 0x6E6A64, -1)
     player = phys_box(0, 0.85, 9, 0.3, 0.85, 0.3, 80)
     phys_material(player, 0, 0)
+    phys_lock_rotation(player)
 
 
 def reset():
@@ -136,10 +137,13 @@ def reset():
         b = phys_body(k + i)
         phys_move(b, crate_x[i], crate_y[i], crate_z[i])
         phys_set_velocity(b, 0, 0, 0)
+        phys_set_spin(b, 0, 0, 0)
+        phys_set_rotation(b, 0, 1, 0, 0)
     for i in range(4):
         b = phys_body(k + CRATES + i)
         phys_move(b, -1 + i * 1.5, 0.5, 2)
         phys_set_velocity(b, 0, 0, 0)
+        phys_set_spin(b, 0, 0, 0)
 
 
 def draw_scene():

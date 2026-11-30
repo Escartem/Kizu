@@ -63,6 +63,7 @@ for k in range(CRATES):
     crate_models[k] = mat_new()
 player = phys_box(0, 0.85, 6.5, 0.3, 0.85, 0.3, 80)
 phys_material(player, 0, 0)
+phys_lock_rotation(player)
 
 yaw = 0
 pitch = 0

@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from harness import EXAMPLES, CompileError, compile_src, run_vm
+from harness import EXAMPLES, ROOT, CompileError, compile_src, run_vm
 
 ASSETS = os.path.join(EXAMPLES, 'assets').replace('\\', '/')
 
@@ -63,6 +63,18 @@ class AssetTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(CompileError) as cm:
             compile_src('P = Path("a")\nn = 1 + P\n', d)      # x = P would only alias the path
         self.assertIn('compile time', str(cm.exception))
+
+    def test_mp3_length(self):
+        # variable bitrate, with a LAME tag: the loop the game's audio step made is 37 s exactly
+        import os
+        from compiler.assets.audio import probe
+        path = os.path.join(ROOT, 'game', 'assets', 'music', 'town.mp3')
+        if not os.path.exists(path):
+            self.skipTest('game music not built')
+        with open(path, 'rb') as fh:
+            fmt, rate, samples = probe(fh.read(), '.mp3')
+        self.assertEqual(fmt, 'mp3')
+        self.assertAlmostEqual(samples / rate, 37.0, places=2)
 
 
 if __name__ == '__main__':
