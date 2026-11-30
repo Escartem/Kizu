@@ -17,6 +17,7 @@ Import the package, not its parts:
     world       worlds from Blender: chunks, materials, a baked lightmap, heights, prop shadows
     present     drawing the buffer with the pen, and the sky
     dots        see-through dots over the frame, for particles
+    skin        bone animations moving mesh vertices
 """
 
 from gfx import *
@@ -29,3 +30,4 @@ from raster.draw import *
 from raster.world import *
 from raster.present import *
 from raster.dots import *
+from raster.skin import *

@@ -1,5 +1,5 @@
 """Putting the color buffer on the stage: one pen line per run of same-colored pixels,
-and the sky behind everything: a gradient, a sun and clouds that drift."""
+and the sky behind everything: a gradient, a sun and clouds that drift, or a backdrop image."""
 
 from gfx import *
 from raster.setup import *
@@ -31,11 +31,33 @@ CLOUD_N = 64
 def raster_sky(zenith, horizon, ground):
     """Fill the pixels nothing covers with a sky, from the horizon color up to the zenith
     and down to the ground color, following the camera. raster_background turns it off."""
-    global _ra_sky, _ra_zen, _ra_hor, _ra_gnd
+    global _ra_sky, _ra_zen, _ra_hor, _ra_gnd, _ra_bd_on
     _ra_sky = 1
+    _ra_bd_on = 0
     _ra_zen = zenith
     _ra_hor = horizon
     _ra_gnd = ground
+
+
+def raster_backdrop(tex):
+    """Show a texture loaded with pixels=1 behind everything, stretched over the whole
+    screen and fixed to it, whatever the camera does. raster_background or raster_sky
+    turn it off."""
+    global _ra_sky, _ra_bd_on
+    _ra_sky = 0
+    _ra_bd_on = 1
+    tw = tex[0]
+    th = tex[1]
+    first = tex[4]
+    while len(_ra_bd) < _ra_w * _ra_h:
+        append(_ra_bd, 0)               # a measured stage bigger than tw_config said
+    i = 0
+    for r in range(_ra_h):
+        row = first + tw * min(floor((1 - (r + 0.5) / _ra_h) * th), th - 1)
+        for c in range(_ra_w):
+            _ra_bd[i] = _texels[row + min(floor((c + 0.5) / _ra_w * tw), tw - 1)]
+            _ra_cb[i] = _ra_bd[i]
+            i += 1
 
 
 def raster_sun(x, y, z, size, color):
@@ -132,6 +154,7 @@ def raster_present():
     pen_size(_ra_pen)
     res = _ra_res
     bg = _ra_bg
+    bd = _ra_bd_on
     fine = _ra_sky and _ra_fine
     if fine:
         bg = -1                         # pixels left at -1 show the sky
@@ -214,7 +237,10 @@ def raster_present():
                 elif lv == 5:
                     last = cg
         sky = last
-        _ra_cb[i] = bg
+        if bd:
+            _ra_cb[i] = _ra_bd[i]
+        else:
+            _ra_cb[i] = bg
         i += 1
         pen_color(last)
         pen_down()
@@ -270,7 +296,10 @@ def raster_present():
                 pen_color(c)
                 goto(x + res, y)
                 pen_down()
-            _ra_cb[i] = bg
+            if bd:
+                _ra_cb[i] = _ra_bd[i]
+            else:
+                _ra_cb[i] = bg
             x += res
             i += 1
         goto(x, y)

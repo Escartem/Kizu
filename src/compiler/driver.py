@@ -34,7 +34,7 @@ class Compiler(LoaderMixin, TypesMixin, EmitMixin, ExprMixin, CallMixin, Intrins
         if heap_banks < 1:
             raise CompileError(f'heap banks must be at least 1, got {heap_banks}')
         self.banks = heap_banks
-        self.arrays = {'_free', '_texels', '_ui_text'}   # Scratch lists, 0-indexed in the source
+        self.arrays = {'_free', '_texels', '_ui_text', '_anim'}   # Scratch lists, 0-indexed in the source
         if heap_banks == 1:
             self.arrays.add('mem')
         self.dicts = set()

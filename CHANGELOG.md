@@ -3,6 +3,17 @@
 Versions follow `MAJOR.MINOR.PATCH`. The number lives in `src/compiler/version.py` and is
 written into every compiled project.
 
+## 0.6.0
+
+* Bone animations: `.skin` (bone weights of a `uv=1` mesh) and `.anim` (a matrix per bone
+  per frame) files, kept in the `_anim` list. `raster_pose` and `raster_skin` move a mesh
+  to a pose, blending between frames, and `raster_pose_mix` cross-fades two animations.
+* `array(n)` with a constant `n` over 200,000 items works: the project file makes the list,
+  since adding items stops at the list limit. The raster buffers use it, so stages over
+  200,000 pixels (such as 960 by 720) render whole instead of only their bottom rows.
+* `raster_backdrop(tex)`: an image behind everything, fixed to the screen, such as a
+  gradient with a glow and a vignette. It is copied once, then costs a list read per pixel.
+
 ## 0.5.0
 
 * Worlds: `load(Path("x.world"))` loads a scene exported from Blender with its textures

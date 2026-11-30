@@ -10,6 +10,7 @@ import os
 from compiler.assets.audio import AudioError, probe, synth_wav
 from compiler.assets.hershey import parse_jhf
 from compiler.assets.mesh import parse_obj, parse_uv_obj
+from compiler.assets.skin import SkinError, read_anim, read_skin
 from compiler.assets.png import PNGError, decode as png_decode
 from compiler.assets.texture import slice_texture
 from compiler.assets.ttf import FontError, TrueType, svg_path
@@ -19,13 +20,13 @@ from compiler.model import CompileError
 
 
 ASSET_KINDS = {'mesh': 1, 'stroke_font': 2, 'vector_font': 3, 'texture': 4, 'sound': 5,
-               'pixels': 6, 'uv_mesh': 7, 'ui': 8, 'world': 9, 'lightmap': 10}
+               'pixels': 6, 'uv_mesh': 7, 'ui': 8, 'world': 9, 'lightmap': 10, 'skin': 11, 'anim': 12}
 EXT_KIND = {'.obj': 'mesh', '.jhf': 'stroke_font', '.ttf': 'vector_font', '.png': 'texture',
             '.wav': 'sound', '.mp3': 'sound', '.ui': 'ui',
-            '.world': 'world'}
+            '.world': 'world', '.skin': 'skin', '.anim': 'anim'}
 OPTIONS = {'mesh': {'color', 'fit'}, 'stroke_font': set(), 'vector_font': {'colors'},
            'texture': {'split'}, 'sound': set(), 'pixels': {'shades', 'mips'}, 'uv_mesh': {'fit', 'zup', 'scale'},
-           'ui': set(), 'world': {'shades', 'dark', 'peak'}}
+           'ui': set(), 'world': {'shades', 'dark', 'peak'}, 'skin': set(), 'anim': set()}
 VARIANTS = {('texture', 'pixels'): 'pixels', ('mesh', 'uv'): 'uv_mesh'}   # load(..., pixels=1) and so on
 
 
@@ -194,6 +195,34 @@ class AssetMixin:
                         texels.append(r * 65536 + g * 256 + b)
         info['texels'] = len(texels) - first
         return desc
+
+    def anim_data(self, values, info):
+        """Append numbers to the _anim list, which the project file fills without the list
+        limit, like _texels; returns the index of the first one."""
+        data = self.p.list_init.setdefault('_anim', [])
+        self.p.lst('_anim')
+        first = len(data)
+        data.extend(values)
+        info['anim'] = len(values)
+        return first
+
+    def asset_skin(self, path, opts, ptr, info):
+        """Bone weights for a uv mesh: [vertices, bones, first number in _anim].
+        See src/compiler/assets/skin.py for the per vertex layout."""
+        try:
+            nv, bones, values = read_skin(path)
+        except SkinError as e:
+            raise CompileError(str(e))
+        return [nv, bones, self.anim_data(values, info)]
+
+    def asset_anim(self, path, opts, ptr, info):
+        """Bone animation: [frames, bones, fps, first number in _anim]. Each frame holds a
+        3x4 matrix (12 numbers, row by row) per bone."""
+        try:
+            frames, bones, fps, values = read_anim(path)
+        except SkinError as e:
+            raise CompileError(str(e))
+        return [frames, bones, fps, self.anim_data(values, info)]
 
     def asset_world(self, path, opts, ptr, info):
         """A world exported by Blender (see src/compiler/assets/world.py). Its textures and

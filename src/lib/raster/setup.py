@@ -13,8 +13,12 @@ _ra_base = DEPTH_STEP       # depth offset of the current frame
 _ra_near = 0.05
 _ra_bg = 0
 _ra_pen = 1.001
-_ra_cb = array(0)           # color of each pixel, row 0 at the bottom
-_ra_zb = array(0)           # depth of each pixel: frame offset plus 1 / distance
+# sized for the tw_config stage at full resolution: a list grown past 200,000 items stops
+# growing, so bigger stages need lists the project file makes at their full size
+_ra_cb = array(STAGE_W * STAGE_H)   # color of each pixel, row 0 at the bottom
+_ra_zb = array(STAGE_W * STAGE_H)   # depth of each pixel: frame offset plus 1 / distance
+_ra_bd = array(STAGE_W * STAGE_H)   # backdrop color of each pixel, when _ra_bd_on
+_ra_bd_on = 0
 
 
 def raster_init(fov, res):
@@ -32,11 +36,13 @@ def raster_init(fov, res):
     _ra_sf = _focal / res
     _ra_ox = _ra_w / 2 - 0.5
     _ra_oy = _ra_h / 2 - 0.5
-    _ra_cb.clear()
-    _ra_zb.clear()
-    for i in range(_ra_w * _ra_h):
-        append(_ra_cb, _ra_bg)
+    n = _ra_w * _ra_h
+    while len(_ra_cb) < n:          # a measured stage bigger than tw_config said
+        append(_ra_cb, 0)
         append(_ra_zb, 0)
+    for i in range(n):
+        _ra_cb[i] = _ra_bg
+        _ra_zb[i] = 0
     raster_light(-0.3, 0.8, 0.5, 0.65, 0.35)
 
 
@@ -52,9 +58,10 @@ def raster_hq(on):
 
 def raster_background(color):
     """Color of pixels no triangle covers."""
-    global _ra_bg, _ra_sky
+    global _ra_bg, _ra_sky, _ra_bd_on
     _ra_bg = color
     _ra_sky = 0
+    _ra_bd_on = 0
     for i in range(len(_ra_cb)):
         _ra_cb[i] = color
 

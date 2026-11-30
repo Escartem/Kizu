@@ -115,3 +115,20 @@ class MemoryTest(VMTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BigArrayTest(VMTestCase):
+    def test_array_over_list_limit(self):
+        """array(n) past 200,000 items: adding items would stop there, so the project file
+        makes the list and the program zeroes it by replacing items."""
+        got, proj = run_vm('''
+big = array(250000)
+big[249999] = 7
+big[5] = 3
+last = big[249999]
+first = big[5]
+size = len(big)
+''')
+        self.assertEqual(float(got['vars']['last']), 7)
+        self.assertEqual(float(got['vars']['first']), 3)
+        self.assertEqual(float(got['vars']['size']), 250000)

@@ -2,7 +2,7 @@
 import ast
 
 from compiler.frontend.astutil import is_array_decl, is_dict_decl
-from compiler.tables import BINOPS, STR
+from compiler.tables import BINOPS, LIST_LIMIT, STR
 
 
 class StmtMixin:
@@ -82,12 +82,23 @@ class StmtMixin:
         if len(n.value.args) != 1:
             self.err(n, 'array(size) or array([items])')
         a = n.value.args[0]
+        size = None if isinstance(a, ast.List) else self.expr(a)
+        if size and size[0] == 'num' and size[1] > LIST_LIMIT:
+            # adding items stops at the list limit, so the project file holds the zeros and
+            # the start resets them by replacing items, which has no limit
+            self.p.list_init[name] = [0] * int(size[1])
+            self.emit(self.set_var('_rc', ('num', 0)))
+            body = [self.change_var('_rc', ('num', 1)),
+                    self.p.mk('data_replaceitemoflist', {'INDEX': self.J(('var', '_rc'), 7),
+                                                          'ITEM': [1, [10, '0']]}, lf)]
+            self.emit(self.p.mk('control_repeat', dict({'TIMES': self.J(size, 6)},
+                                                        **self.stack('SUBSTACK', body))))
+            return
         self.emit(self.p.mk('data_deletealloflist', fields=lf))
         if isinstance(a, ast.List):
             for e in a.elts:
                 self.emit(self.p.mk('data_addtolist', {'ITEM': self.J(self.expr(e), 10)}, lf))
         else:
-            size = self.expr(a)
             add = self.p.mk('data_addtolist', {'ITEM': [1, [10, '0']]}, lf)
             self.emit(self.p.mk('control_repeat', {'TIMES': self.J(size, 6), 'SUBSTACK': [2, add]}))
 

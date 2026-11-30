@@ -124,7 +124,7 @@ compiler and the renderers work.
 |---|---|
 | `gfx` | 2D drawing: lines, filled triangles, background, stage size, frame pacing |
 | `r3d` | 3D renderer: meshes, camera, lights, sky, fog, textures |
-| `raster` | pixel rasterizer: sharp perspective textures, depth buffer, point lights, baked lighting, a sky with sun and clouds, particle dots |
+| `raster` | pixel rasterizer: sharp perspective textures, depth buffer, point lights, baked lighting, a sky with sun and clouds, particle dots, screen backdrops, bone animations |
 | `rt` | ray casting, picking, sharp ray tracing and path tracing on top of `r3d` |
 | `phys` | rigid body physics: spheres and boxes that tip over and roll, terrain, a player body, water, raycasts |
 | `fx` | particles (fire, smoke, sparks, drops, dust) and a water surface, drawn with `r3d` |
@@ -149,6 +149,7 @@ TITLE = load(LIB / "fonts" / "DejaVuSans-Bold.ttf", colors=[0xFFFFFF])
 GEM = load(ASSETS / "gem.obj", color=0x2ECC71, fit=0.7)
 BRICKS = load(ASSETS / "tex" / "bricks.png", pixels=1, shades=16)   # for raster
 ROOM = load(ASSETS / "room.obj", uv=1, zup=1)                       # for raster
+WALK = load(ASSETS / "walk.anim")                                   # bones, for raster
 ```
 
 `LIB` points to the bundled `src/lib` folder.

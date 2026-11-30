@@ -1,4 +1,5 @@
 """The raster library: pixel textures, UV meshes, depth testing and perspective."""
+import json
 import math
 import os
 import tempfile
@@ -59,6 +60,76 @@ class RasterLoadTest(unittest.TestCase):
             self.assertEqual(t0[3:9], [0, 1, 1, 1, 1, 0])            # t is 1 - v
             self.assertEqual(t0[9], 0)
             self.assertEqual(t1[9], 1)                               # v = 3 repeats
+
+
+class RasterSkinTest(unittest.TestCase):
+    """A .skin and a .anim move mesh vertices: two bones, two frames blended halfway."""
+
+    def test_skin_pose_blend_and_loop(self):
+        ident = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+        move_x = [1, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 0]
+        move_y = [1, 0, 0, 0, 0, 1, 0, 6, 0, 0, 1, 0]
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, 'm.obj'), 'w') as fh:
+                fh.write('v 1 0 0\nv 0 1 0\nv 0 0 1\nvt 0 0\nf 1/1 2/1 3/1\n')
+            with open(os.path.join(d, 'm.skin'), 'w') as fh:
+                json.dump({'bones': 2, 'vertices': [[1, 0, 0, 0, 1], [0, 1, 0, 1, 1],
+                                                    [0, 0, 1, 0, 0.5, 1, 0.5]]}, fh)
+            with open(os.path.join(d, 'a.anim'), 'w') as fh:
+                json.dump({'fps': 1, 'frames': 2, 'bones': 2,
+                           'matrices': ident + ident + move_x + move_y}, fh)
+            got, _ = run_vm('''
+from raster import *
+M = load(Path("m.obj"), uv=1)
+S = load(Path("m.skin"))
+A = load(Path("a.anim"))
+out = array(0)
+
+
+def pose(t):
+    raster_pose(A, t)
+    raster_skin(M, S)
+    for k in range(9):
+        append(out, M[6 + k])
+
+
+pose(0.5)
+pose(2.5)
+radius = M[5]
+raster_pose(A, 0.5)
+raster_pose_mix(A, 0, 0.5)          # halfway back to the rest pose
+raster_skin(M, S)
+mixed = M[6]
+length = raster_anim_length(A)
+''', folder=d)
+        # halfway: bone 0 moved 1 along x, bone 1 moved 3 along y; t = 2.5 loops to 0.5
+        want = [2, 0, 0, 0, 4, 0, 0.5, 1.5, 1] * 2
+        self.assertEqual([round(float(v), 6) for v in got['lists']['out']], want)
+        self.assertAlmostEqual(float(got['vars']['radius']), math.sqrt(4 + 16 + 1) / 2)
+        self.assertEqual(float(got['vars']['length']), 2)
+        self.assertAlmostEqual(float(got['vars']['mixed']), 1.5)
+
+
+class RasterBackdropTest(unittest.TestCase):
+    def test_backdrop_fills_and_stays_after_present(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_png(d, 'b.png', [[RED, GREEN], [BLUE, YELLOW]])     # top row first
+            got, _ = run_vm('''
+from raster import *
+B = load(Path("b.png"), pixels=1, mips=0)
+raster_init(60, 4)
+raster_backdrop(B)
+raster_present()
+w = _ra_w
+h = _ra_h
+''', folder=d)
+        w = int(got['vars']['w'])
+        h = int(got['vars']['h'])
+        cb = [int(float(c)) for c in got['lists']['_ra_cb'][:w * h]]     # sized for the stage
+        self.assertEqual(cb[0], num(BLUE))                        # row 0 is the bottom
+        self.assertEqual(cb[w - 1], num(YELLOW))
+        self.assertEqual(cb[(h - 1) * w], num(RED))
+        self.assertEqual(cb[-1], num(GREEN))
 
 
 class RasterRunTest(VMTestCase):

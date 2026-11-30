@@ -63,7 +63,7 @@ Arrays are Scratch lists, declared at the top level of a file and indexed from 0
 
 | Code | Description |
 |---|---|
-| `a = array(n)` | `n` zeros |
+| `a = array(n)` | `n` zeros; a constant `n` may pass the 200,000 item list limit |
 | `a = array([1, 2, 3])` | given items |
 | `a[i]`, `a[i] = v`, `a[-1]` | read and write items; `-1` is the last item |
 | `len(a)` | number of items |
@@ -232,6 +232,8 @@ play_sound_on(2, COIN, 70, 5, 60)           # half a semitone up, on the right
 | `.wav`, `.mp3` | `ASSET_SOUND` | |
 | `.ui` | `ASSET_UI` | see [gui](#gui) |
 | `.world` | `ASSET_WORLD` | for `raster`: `shades` (default 12), `dark` and `peak`: the darkest and brightest shade |
+| `.skin` | `ASSET_SKIN` | bone weights for a `uv=1` mesh, see [raster](#raster) |
+| `.anim` | `ASSET_ANIM` | a bone animation, see [raster](#raster) |
 
 An asset assigned to an ALL_CAPS name is only included if the name is used.
 `TEXTURES`, `VECTOR_FONTS` and `SOUNDS` hold how many of each the program uses.
@@ -538,6 +540,7 @@ while True:
 | `raster_background(color)` | color where nothing is drawn |
 | `raster_hq(on)` | pen width for TurboWarp's high quality pen; on by default with `tw_config(hq=True)` |
 | `raster_sky(zenith, horizon, ground)` | a sky gradient instead, following the camera; it costs a few operations per row |
+| `raster_backdrop(tex)` | a `pixels=1` texture behind everything, stretched over the screen and fixed to it; a smooth image costs a pen line per color change, so merge nearly equal neighbours |
 | `raster_sun(x, y, z, size, color)` | a sun disc towards (x, y, z), `size` degrees wide, with a glow; needs `raster_sky` |
 | `raster_clouds(cover, height, scale, wind_x, wind_z, color)` | clouds on a layer `height` above the camera, covering `cover` (0 to 1) of the sky, a map `scale` meters across, drifting with the wind in meters per second; needs `raster_sky` |
 | `raster_dot(x, y, z, size, color, alpha)` | queue a round see-through dot, `size` wide in world units, for particles; hidden when the pixel at its center is nearer. Call before `raster_present` |
@@ -589,6 +592,27 @@ terrain heightmap, a spawn point and the sun's direction. Its format is describe
 | `raster_triangle(m, i, a, b, c, u0, t0, u1, t1, u2, t2)` | set triangle `i`, counter-clockwise from the front; `u`, `t` from 0 to 1, `t` from the top |
 | `raster_quad(m, i, a, b, c, d, us, ts)` | triangles `i` and `i + 1`; the texture repeats `us` by `ts` times |
 | `raster_bounds(m)` | compute the bounding sphere once the vertices are set |
+
+**Bone animation**: a `.skin` file holds the bone weights of a `uv=1` mesh and a `.anim`
+file a bone animation, both exported from Blender (the formats are in
+`src/compiler/assets/skin.py`). Every frame, set the pose, then move each mesh to it:
+
+```python
+BODY = load(Path("body.obj"), uv=1)
+BODY_SKIN = load(Path("body.skin"))
+IDLE = load(Path("idle.anim"))
+
+raster_pose(IDLE, t)
+raster_skin(BODY, BODY_SKIN)
+raster_draw(BODY, BODY_TEX, model)
+```
+
+| Function | Description |
+|---|---|
+| `raster_pose(anim, t)` | pose the bones as `anim` at `t` seconds, looping, blending the two nearest frames |
+| `raster_pose_mix(anim, t, w)` | blend `anim` at `t` seconds into the pose by `w` (0 keeps it, 1 replaces it), for cross-fades; call after `raster_pose` |
+| `raster_skin(m, skin)` | move the vertices of mesh `m` to the current pose, and update its bounds |
+| `raster_anim_length(anim)` | length of an animation in seconds |
 
 ## rt
 

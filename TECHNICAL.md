@@ -143,6 +143,8 @@ pointer holds the asset kind, so libraries can check what they receive.
 | `.world` | `ASSET_WORLD` | header, material and chunk pointers, chunks, props, colliders, zones, heightmap (see `src/compiler/assets/world.py`); its textures and lightmap are loaded as separate assets |
 | `.obj`, `uv=1` | `ASSET_UV_MESH` | `[nv, nt, center, radius, x y z per vertex, a b c u0 t0 u1 t1 u2 t2 wrap per triangle]` |
 | `.wav`, `.mp3` | `ASSET_SOUND` | `[sound number, length in seconds]` |
+| `.skin` | `ASSET_SKIN` | `[vertices, bones, first number]`, in `_anim` per vertex: rest x y z, n, then n pairs (bone * 12, weight) |
+| `.anim` | `ASSET_ANIM` | `[frames, bones, fps, first number]`, in `_anim` per frame a 3x4 matrix per bone |
 
 All readers use only the Python standard library. WAV files can be PCM, IMA ADPCM or
 float. TrueType fonts must use `glyf` outlines; CFF-based OpenType is not supported.
@@ -230,11 +232,20 @@ pixels are split into thinner strips. Rows overlap by 0.35 px to hide seams.
 ## Pixel rasterizer
 
 The `raster` library draws like a GPU does, one pixel at a time, into two lists the size
-of the buffer: colors and depths.
+of the buffer: colors and depths. They are declared at the full size of the `tw_config`
+stage, so a stage over 200,000 pixels (960 by 720 is 691,200) still gets whole buffers.
 
 * **Textures** live in the `_texels` list, one color per texel. The project file fills it,
   so it is not held to the 200,000 item limit and does not share the heap banks. Each
   `shades` copy is darker by `1 / shades`, and each mipmap level holds all its shades.
+* **Backdrop**: `raster_backdrop` copies an image to a list the size of the buffer once.
+  After drawing a pixel, `raster_present` resets it from that list instead of the
+  background color, so whatever no triangle covers shows the image.
+* **Bone animations** live in the `_anim` list, filled by the project file like `_texels`.
+  `raster_pose` blends the two nearest frames into one matrix per bone, once per pose.
+  `raster_skin` then writes each vertex as the weighted sum of its bones' matrices times
+  its rest position, which is Blender's armature deform (without preserve volume). The
+  matrices already include the armature's own transform, so a mesh keeps its place.
 * **Per mesh**: the bounding sphere is tested against the view first. Then the vertices are
   moved to view space, back faces are dropped and triangles crossing the near plane are
   clipped.
@@ -514,7 +525,8 @@ These behaviors were checked in the scratch-vm and scratch-render sources.
   costume per printable character and reads back the costume number.
 * **List limit**: only `add to list` and `insert at` stop at 200,000 items. `replace item`
   and `item of` take any index, and an index out of range reads as an empty string or
-  writes nothing. Heap banks rely on this.
+  writes nothing. Heap banks rely on this, and so does `array(n)` with a constant `n` over
+  200,000: the project file holds its zeros and the start resets them with `replace item`.
 * **Sound blocks that wait**: `set volume to` and `set sound effect to` wait for the next
   frame (they return a promise in scratch-vm). Run once per frame in the middle of drawing,
   they make the screen show a half drawn frame: flicker in Scratch, an empty screen in
@@ -634,6 +646,9 @@ What else to update when the project changes, so nothing gets out of date.
   Blender exporter and the asset table above.
 * Changing the `pixels` or `uv_mesh` layouts: `asset_pixels` and `parse_uv_obj`, the raster
   library and the asset table above.
+* The `.skin` and `.anim` layouts: `src/compiler/assets/skin.py`, `asset_skin` and
+  `asset_anim`, `src/lib/raster/skin.py`, whatever exports them, and the asset table above.
+  A `.skin` lists vertices in the order of its `.obj`.
 
 **Heap access**
 * Code that reads or writes the heap goes through `mem_read`, `mem_write` and `mem_len` in
